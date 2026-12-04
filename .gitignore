@@ -1,0 +1,51 @@
+# --- Environment & Secrets (NEVER COMMIT) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+secrets/
+
+# --- Runtime Evidence, Reports & Backups ---
+storage/evidence/*
+!storage/evidence/.gitkeep
+storage/reports/*
+!storage/reports/.gitkeep
+database/backups/*
+!database/backups/.gitkeep
+*.sql.gz
+*.dump
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# --- Node / Frontend ---
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# --- Docker & OS Artifacts ---
+.docker/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

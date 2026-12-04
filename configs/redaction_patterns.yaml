@@ -1,0 +1,31 @@
+# Black Bug Bounty AI — Deterministic Secret Redaction Policy
+# Applied before persisting evidence excerpts or sending context to LLMs.
+
+version: "1.0"
+replacement_token: "[REDACTED]"
+
+redacted_http_headers:
+  - authorization
+  - proxy-authorization
+  - cookie
+  - set-cookie
+  - x-api-key
+  - x-auth-token
+  - x-csrf-token
+  - x-xsrf-token
+
+regex_patterns:
+  - name: bearer_token
+    pattern: '(?i)(bearer\s+)[a-z0-9\-._~+/]+=*'
+  - name: jwt_token
+    pattern: 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
+  - name: aws_access_key
+    pattern: 'AKIA[0-9A-Z]{16}'
+  - name: github_token
+    pattern: 'gh[pousr]_[A-Za-z0-9_]{36,}'
+  - name: google_api_key
+    pattern: 'AIza[0-9A-Za-z\-_]{35}'
+  - name: private_key_block
+    pattern: '-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'
+  - name: generic_secret_assignment
+    pattern: '(?i)(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*["'\'']?[^\s"'\'',;]{8,}["'\'']?'
