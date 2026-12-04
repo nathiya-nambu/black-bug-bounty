@@ -58,7 +58,7 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: black-bug-bounty-backend:0.3.0
+    image: black-bug-bounty-backend:0.4.0
     container_name: bbb_backend
     restart: unless-stopped
     env_file:
@@ -89,3 +89,43 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: black-bug-bounty-backend:0.4.0
+    container_name: bbb_worker
+    restart: unless-stopped
+    command: >
+      celery -A app.orchestrator.celery_app:celery_app worker
+      --hostname=bbb_worker@%h
+      --loglevel=info
+      --concurrency=2
+      --max-tasks-per-child=100
+    env_file:
+      - .env
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/migrations:/app/migrations
+      - ./backend/tests:/app/tests
+      - ./configs:/app/configs:ro
+      - ./storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - bbb_internal
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.orchestrator.celery_app:celery_app inspect ping -d bbb_worker@$$HOSTNAME --timeout=5 | grep -q pong"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s

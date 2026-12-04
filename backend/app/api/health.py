@@ -126,5 +126,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-4-fastapi-core",
             "phase-5-auth-rbac-audit",
             "phase-6-target-intake-scope-engine",
+            "phase-7-celery-orchestrator",
         ],
     )

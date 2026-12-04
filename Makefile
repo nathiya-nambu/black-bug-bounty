@@ -1,15 +1,16 @@
-.PHONY: help verify-phase2 init-env check-env build up down ps logs migrate migrate-check db-health api-health db-backup test
+.PHONY: help verify-phase2 init-env check-env build up down ps logs worker-logs migrate migrate-check db-health api-health db-backup test
 
 help:
 	@echo "Black Bug Bounty AI — Available Make Targets"
 	@echo "  make verify-phase2   Run Phase 2 repository and security checks"
 	@echo "  make init-env        Generate .env with randomized secrets from .env.example"
 	@echo "  make check-env       Verify .env exists and has no leftover CHANGE_ME values"
-	@echo "  make build           Build Docker images"
-	@echo "  make up              Start PostgreSQL, Redis, and FastAPI backend containers"
+	@echo "  make build           Build Docker images (backend + Celery worker)"
+	@echo "  make up              Start PostgreSQL, Redis, FastAPI, and Celery worker"
 	@echo "  make down            Stop Docker Compose stack"
 	@echo "  make ps              Show running containers and health status"
-	@echo "  make logs            Tail container logs"
+	@echo "  make logs            Tail all container logs"
+	@echo "  make worker-logs     Tail Celery worker logs"
 	@echo "  make migrate         Apply all Alembic database migrations"
 	@echo "  make migrate-check   Test full downgrade + upgrade migration reversibility"
 	@echo "  make db-health       Verify PostgreSQL and Redis connectivity"
@@ -29,7 +30,7 @@ check-env:
 	@echo "OK: .env present and all placeholders replaced."
 
 build: check-env
-	docker compose build backend
+	docker compose build backend worker
 
 up: check-env
 	docker compose up -d
@@ -42,6 +43,9 @@ ps:
 
 logs:
 	docker compose logs -f --tail=100
+
+worker-logs:
+	docker compose logs -f --tail=100 worker
 
 migrate: check-env
 	docker compose exec backend alembic upgrade head

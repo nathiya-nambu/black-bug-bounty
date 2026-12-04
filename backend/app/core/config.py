@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "black-bug-bounty-ai"
-    app_version: str = "0.3.0"
+    app_version: str = "0.4.0"
     app_env: str = "development"
     app_debug: bool = False
     log_level: str = "INFO"
@@ -37,12 +37,14 @@ class Settings(BaseSettings):
     database_url: str
     database_url_sync: str
 
-    # Redis
+    # Redis & Celery Orchestrator
     redis_host: str = "redis"
     redis_port: int = 6379
     redis_password: str = ""
-    celery_broker_url: str = ""
-    celery_result_backend: str = ""
+    celery_broker_url: str
+    celery_result_backend: str
+    orchestrator_max_step_retries: int = 3
+    orchestrator_default_budget_seconds: int = 600
 
     # Scope Guardian defaults
     scope_allow_private_ips: bool = False
