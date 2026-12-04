@@ -11,13 +11,22 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "black-bug-bounty-ai"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     app_env: str = "development"
     app_debug: bool = False
     log_level: str = "INFO"
     backend_host: str = "0.0.0.0"
     backend_port: int = 8000
     frontend_url: str = "http://localhost:5173"
+
+    # Authentication & JWT
+    jwt_secret_key: str
+    jwt_algorithm: str = "HS256"
+    jwt_access_token_expire_minutes: int = 30
+    jwt_refresh_token_expire_days: int = 7
+    n8n_service_api_token: str = ""
+    auth_login_max_attempts: int = 10
+    auth_login_window_seconds: int = 300
 
     # PostgreSQL
     postgres_db: str = "black_bug_bounty"

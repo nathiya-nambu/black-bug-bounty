@@ -1,7 +1,7 @@
 [project]
 name = "black-bug-bounty-backend"
-version = "0.2.0"
-description = "Backend API, database layer, scope engine, and multi-agent orchestrator for Black Bug Bounty AI."
+version = "0.3.0"
+description = "Backend API, authentication, database layer, scope engine, and multi-agent orchestrator for Black Bug Bounty AI."
 requires-python = ">=3.12,<3.13"
 
 [tool.pytest.ini_options]

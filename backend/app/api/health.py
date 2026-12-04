@@ -124,5 +124,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-2-repo-and-policies",
             "phase-3-postgres-redis-alembic",
             "phase-4-fastapi-core",
+            "phase-5-auth-rbac-audit",
         ],
     )
