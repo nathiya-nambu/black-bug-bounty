@@ -1,39 +1,59 @@
-.PHONY: help verify-phase2 check-env up down logs ps test
+.PHONY: help verify-phase2 init-env check-env build up down ps logs migrate migrate-check db-health db-backup test
 
 help:
 	@echo "Black Bug Bounty AI — Available Make Targets"
 	@echo "  make verify-phase2   Run Phase 2 repository and security checks"
+	@echo "  make init-env        Generate .env with randomized secrets from .env.example"
 	@echo "  make check-env       Verify .env exists and has no leftover CHANGE_ME values"
-	@echo "  make up              Start Docker Compose stack (available from Phase 3)"
-	@echo "  make down            Stop Docker Compose stack (available from Phase 3)"
-	@echo "  make ps              Show running containers (available from Phase 3)"
-	@echo "  make logs            Tail container logs (available from Phase 3)"
-	@echo "  make test            Run automated test suite (available from Phase 4)"
+	@echo "  make build           Build Docker images"
+	@echo "  make up              Start PostgreSQL and Redis containers"
+	@echo "  make down            Stop Docker Compose stack"
+	@echo "  make ps              Show running containers and health status"
+	@echo "  make logs            Tail container logs"
+	@echo "  make migrate         Apply all Alembic database migrations"
+	@echo "  make migrate-check   Test full downgrade + upgrade migration reversibility"
+	@echo "  make db-health       Verify PostgreSQL and Redis connectivity"
+	@echo "  make db-backup       Create SHA-256 verified PostgreSQL dump"
+	@echo "  make test            Run pytest test suite inside backend container"
 
 verify-phase2:
 	@bash scripts/verify_phase2.sh
 
+init-env:
+	@bash scripts/init_env.sh
+
 check-env:
-	@test -f .env || (echo "ERROR: .env missing. Run: cp .env.example .env" && exit 1)
+	@test -f .env || (echo "ERROR: .env missing. Run: make init-env" && exit 1)
 	@! grep -q "CHANGE_ME" .env || (echo "ERROR: Replace all CHANGE_ME placeholders in .env first." && exit 1)
 	@echo "OK: .env present and all placeholders replaced."
 
-up:
-	@test -f docker-compose.yml || (echo "docker-compose.yml will be created in Phase 3." && exit 1)
+build: check-env
+	docker compose --profile cli build backend
+
+up: check-env
 	docker compose up -d
 
 down:
-	@test -f docker-compose.yml || (echo "docker-compose.yml will be created in Phase 3." && exit 1)
-	docker compose down
+	docker compose --profile cli down
 
 ps:
-	@test -f docker-compose.yml || (echo "docker-compose.yml will be created in Phase 3." && exit 1)
 	docker compose ps
 
 logs:
-	@test -f docker-compose.yml || (echo "docker-compose.yml will be created in Phase 3." && exit 1)
 	docker compose logs -f --tail=100
 
-test:
-	@test -f docker-compose.yml || (echo "Test runner activates in Phase 4." && exit 1)
-	docker compose exec backend pytest -v
+migrate: check-env
+	docker compose run --rm backend alembic upgrade head
+
+migrate-check: check-env
+	docker compose run --rm backend alembic downgrade base
+	docker compose run --rm backend alembic upgrade head
+
+db-health: check-env
+	docker compose run --rm backend python -m app.db.healthcheck
+
+db-backup: check-env
+	@bash database/backup.sh
+
+test: check-env
+	docker compose run --rm backend pytest -v

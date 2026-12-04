@@ -1,0 +1,16 @@
+# Core Database & Migrations
+SQLAlchemy==2.0.36
+alembic==1.14.0
+psycopg[binary]==3.2.3
+asyncpg==0.30.0
+
+# Configuration & Validation
+pydantic==2.10.3
+pydantic-settings==2.6.1
+PyYAML==6.0.2
+
+# Cache / Broker Client
+redis==5.2.0
+
+# Testing
+pytest==8.3.4
