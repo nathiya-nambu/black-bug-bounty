@@ -30,4 +30,6 @@ COPY tests /app/tests
 RUN chown -R bbbuser:bbbuser /app
 USER bbbuser
 
-CMD ["python", "-m", "app.db.healthcheck"]
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

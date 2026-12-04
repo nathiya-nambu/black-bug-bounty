@@ -58,16 +58,21 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    image: black-bug-bounty-backend:0.1.0
-    profiles: ["cli"]
+    image: black-bug-bounty-backend:0.2.0
+    container_name: bbb_backend
+    restart: unless-stopped
     env_file:
       - .env
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./backend/app:/app/app
       - ./backend/migrations:/app/migrations
       - ./backend/tests:/app/tests
       - ./configs:/app/configs:ro
       - ./storage:/app/storage
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -78,3 +83,9 @@ services:
     mem_limit: 512m
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

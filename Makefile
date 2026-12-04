@@ -1,4 +1,4 @@
-.PHONY: help verify-phase2 init-env check-env build up down ps logs migrate migrate-check db-health db-backup test
+.PHONY: help verify-phase2 init-env check-env build up down ps logs migrate migrate-check db-health api-health db-backup test
 
 help:
 	@echo "Black Bug Bounty AI — Available Make Targets"
@@ -6,15 +6,16 @@ help:
 	@echo "  make init-env        Generate .env with randomized secrets from .env.example"
 	@echo "  make check-env       Verify .env exists and has no leftover CHANGE_ME values"
 	@echo "  make build           Build Docker images"
-	@echo "  make up              Start PostgreSQL and Redis containers"
+	@echo "  make up              Start PostgreSQL, Redis, and FastAPI backend containers"
 	@echo "  make down            Stop Docker Compose stack"
 	@echo "  make ps              Show running containers and health status"
 	@echo "  make logs            Tail container logs"
 	@echo "  make migrate         Apply all Alembic database migrations"
 	@echo "  make migrate-check   Test full downgrade + upgrade migration reversibility"
 	@echo "  make db-health       Verify PostgreSQL and Redis connectivity"
+	@echo "  make api-health      Verify live FastAPI /health and /health/ready endpoints"
 	@echo "  make db-backup       Create SHA-256 verified PostgreSQL dump"
-	@echo "  make test            Run pytest test suite inside backend container"
+	@echo "  make test            Run full pytest suite inside running backend container"
 
 verify-phase2:
 	@bash scripts/verify_phase2.sh
@@ -28,13 +29,13 @@ check-env:
 	@echo "OK: .env present and all placeholders replaced."
 
 build: check-env
-	docker compose --profile cli build backend
+	docker compose build backend
 
 up: check-env
 	docker compose up -d
 
 down:
-	docker compose --profile cli down
+	docker compose down
 
 ps:
 	docker compose ps
@@ -43,17 +44,21 @@ logs:
 	docker compose logs -f --tail=100
 
 migrate: check-env
-	docker compose run --rm backend alembic upgrade head
+	docker compose exec backend alembic upgrade head
 
 migrate-check: check-env
-	docker compose run --rm backend alembic downgrade base
-	docker compose run --rm backend alembic upgrade head
+	docker compose exec backend alembic downgrade base
+	docker compose exec backend alembic upgrade head
 
 db-health: check-env
-	docker compose run --rm backend python -m app.db.healthcheck
+	docker compose exec backend python -m app.db.healthcheck
+
+api-health:
+	@curl -fsS http://127.0.0.1:8000/health | jq .
+	@curl -fsS http://127.0.0.1:8000/health/ready | jq .
 
 db-backup: check-env
 	@bash database/backup.sh
 
 test: check-env
-	docker compose run --rm backend pytest -v
+	docker compose exec backend pytest -v

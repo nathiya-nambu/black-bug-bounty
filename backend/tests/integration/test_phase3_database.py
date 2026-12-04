@@ -155,6 +155,7 @@ def test_scope_rule_constraint_and_audit_log_survives_user_delete() -> None:
         db.commit()
 
         db.expire_all()
+        db.expire_all()
         preserved = db.get(AuditLog, audit_id)
         assert preserved is not None
         assert preserved.user_id is None

@@ -9,10 +9,15 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Application
     app_name: str = "black-bug-bounty-ai"
+    app_version: str = "0.2.0"
     app_env: str = "development"
     app_debug: bool = False
     log_level: str = "INFO"
+    backend_host: str = "0.0.0.0"
+    backend_port: int = 8000
+    frontend_url: str = "http://localhost:5173"
 
     # PostgreSQL
     postgres_db: str = "black_bug_bounty"
@@ -30,8 +35,23 @@ class Settings(BaseSettings):
     celery_broker_url: str = ""
     celery_result_backend: str = ""
 
+    # Scope Guardian defaults
+    scope_allow_private_ips: bool = False
+    scope_default_max_rps: float = 2.0
+    scope_dns_timeout_seconds: int = 5
+    scope_require_human_approval_active: bool = True
+
     # Retention
     raw_artifact_retention_days: int = 90
+
+    @property
+    def cors_origins(self) -> list[str]:
+        origins = [self.frontend_url.rstrip("/")]
+        if self.app_env == "development":
+            for local_origin in ("http://127.0.0.1:5173", "http://localhost:5173"):
+                if local_origin not in origins:
+                    origins.append(local_origin)
+        return origins
 
 
 @lru_cache

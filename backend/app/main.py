@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.health import router as health_router
+from app.core.config import settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware
+from app.db.session import async_engine
+
+logger = logging.getLogger("bbb.app")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    configure_logging(settings.log_level)
+    logger.info(
+        "Starting %s v%s (env=%s)",
+        settings.app_name,
+        settings.app_version,
+        settings.app_env,
+    )
+    yield
+    logger.info("Shutting down %s; disposing database pools", settings.app_name)
+    await async_engine.dispose()
+
+
+def create_app() -> FastAPI:
+    docs_enabled = settings.app_env != "production"
+
+    app = FastAPI(
+        title="Black Bug Bounty AI API",
+        version=settings.app_version,
+        description=(
+            "Fail-closed, AI-assisted bug bounty automation and vulnerability triage API "
+            "with auditable workflows and human-controlled testing boundaries."
+        ),
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
+        openapi_url="/openapi.json" if docs_enabled else None,
+        lifespan=lifespan,
+    )
+
+    # Strict CORS: only explicitly configured local frontend origins
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["X-Request-ID"],
+    )
+    app.add_middleware(RequestContextMiddleware)
+
+    register_exception_handlers(app)
+    app.include_router(health_router)
+
+    return app
+
+
+app = create_app()
