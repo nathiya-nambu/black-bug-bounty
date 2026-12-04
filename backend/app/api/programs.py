@@ -18,12 +18,15 @@ from app.api.programs_schemas import (
     ScopeRuleResponse,
     ScopeValidateRequest,
     TargetResponse,
+    AnalyzePolicyRequest,
+    AssetResponse,
     UpdateAuthorizationRequest,
 )
 from app.core.audit import write_audit_log
 from app.core.deps import get_current_user, require_roles
 from app.core.exceptions import AppError
-from app.db.models import Program, ScopeRule, Target, User
+from app.agents.program_intel import ProgramIntelligenceResult, analyze_program_policy
+from app.db.models import Asset, Program, ScopeRule, Target, User
 from app.db.session import get_async_db
 from app.scope_engine.normalizer import (
     NormalizationError,
@@ -442,3 +445,41 @@ async def validate_scope_dry_run(
         effective_max_rps=decision.effective_max_rps,
         requires_human_approval=decision.requires_human_approval,
     )
+
+
+@router.post(
+    "/analyze-policy",
+    response_model=ProgramIntelligenceResult,
+    summary="Agent 01: Extract draft scope rules, rate limits, and restrictions from raw policy text",
+)
+async def analyze_policy_text(
+    payload: AnalyzePolicyRequest,
+    _user: User = Depends(require_roles("admin", "analyst")),
+) -> ProgramIntelligenceResult:
+    return analyze_program_policy(payload.policy_text)
+
+
+@router.get(
+    "/{program_id}/assets",
+    response_model=list[AssetResponse],
+    summary="List verified in-scope assets discovered for a program",
+)
+async def list_program_assets(
+    program_id: uuid.UUID,
+    _user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db),
+) -> list[AssetResponse]:
+    program = await db.get(Program, program_id)
+    if program is None:
+        raise AppError(
+            message="Program not found.",
+            code="program_not_found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+    stmt = (
+        select(Asset)
+        .where(Asset.program_id == program_id)
+        .order_by(desc(Asset.last_seen_at))
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    return [AssetResponse.model_validate(a) for a in rows]

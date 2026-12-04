@@ -23,7 +23,10 @@ redis==6.4.0
 kombu==5.7.0
 celery==5.7.0
 
-# HTTP Client & Testing
+# Passive Recon & HTTP Client
+dnspython==2.7.0
 httpx==0.28.1
+
+# Testing
 pytest==8.3.4
 pytest-asyncio==0.24.0

@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.agents.passive_recon import run_passive_recon
 from app.db.models import Job, Program, Target
 from app.orchestrator.contracts import AgentInput, AgentOutput, StepSpec, WorkflowDefinition
 from app.orchestrator.recovery import (
@@ -15,6 +16,7 @@ from app.orchestrator.recovery import (
     mark_stale_running_jobs,
 )
 from app.scope_engine.dns_ssrf import DnsResolverFunc
+from app.scope_engine.normalizer import normalize_target_url
 from app.scope_engine.service import build_scope_guardian_for_program
 
 StepHandler = Callable[[Session, Job, AgentInput, DnsResolverFunc | None], AgentOutput]
@@ -39,6 +41,34 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Aggregate validated scope policy and generate final job summary.",
+            ),
+        ),
+    ),
+    "WF-02": WorkflowDefinition(
+        workflow_code="WF-02",
+        name="Passive Reconnaissance Workflow",
+        description="Validates scope via Agent 02, then collects public DNS and CT subdomains via Agent 03.",
+        default_execution_mode="passive_recon",
+        requires_target=True,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_02_scope_validation",
+                agent_code="agent_02_scope_guardian",
+                description="Verify target authorization, scope rules, and SSRF safety before recon.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_03_passive_recon",
+                agent_code="agent_03_passive_recon",
+                description="Collect public DNS records and CT subdomains; persist verified in-scope assets.",
+            ),
+            StepSpec(
+                step_order=3,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize discovered assets, filtered out-of-scope hosts, and warnings.",
             ),
         ),
     ),
@@ -181,6 +211,54 @@ def _step_scope_validation(
     )
 
 
+def _step_passive_recon(
+    db: Session,
+    job: Job,
+    _agent_input: AgentInput,
+    resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    if job.target_id is None:
+        raise PermanentWorkflowError("missing_target", "Passive recon requires an associated target_id.")
+
+    stmt = (
+        select(Program)
+        .where(Program.id == job.program_id)
+        .options(selectinload(Program.scope_rules))
+    )
+    program = db.execute(stmt).scalar_one_or_none()
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+
+    target = db.get(Target, job.target_id)
+    if target is None or target.program_id != program.id:
+        raise PermanentWorkflowError("target_not_found", "Associated target no longer exists.")
+
+    normalized = normalize_target_url(target.raw_input)
+    if normalized.is_ip_literal:
+        raise PermanentWorkflowError(
+            "ip_literal_not_supported_for_passive_dns",
+            "Passive DNS/CT subdomain enumeration requires a domain hostname, not an IP literal.",
+        )
+
+    summary = run_passive_recon(
+        db,
+        program=program,
+        target=target,
+        root_hostname=normalized.hostname,
+        resolver=resolver,
+    )
+    return AgentOutput(
+        agent_code="agent_03_passive_recon",
+        status="succeeded",
+        summary=(
+            f"Passive recon on {summary.root_domain}: saved {summary.in_scope_assets_saved} new "
+            f"asset(s), updated {summary.in_scope_assets_updated}, filtered {summary.filtered_out_of_scope} out-of-scope."
+        ),
+        data=summary.model_dump(mode="json"),
+        warnings=summary.warnings,
+    )
+
+
 def _step_stale_job_scan(
     db: Session,
     job: Job,
@@ -225,6 +303,7 @@ def _step_execution_summary(
 STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_00_approval_verification": _step_approval_verification,
     "agent_02_scope_validation": _step_scope_validation,
+    "agent_03_passive_recon": _step_passive_recon,
     "agent_12_stale_job_scan": _step_stale_job_scan,
     "agent_00_execution_summary": _step_execution_summary,
 }

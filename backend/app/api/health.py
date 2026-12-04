@@ -127,5 +127,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-5-auth-rbac-audit",
             "phase-6-target-intake-scope-engine",
             "phase-7-celery-orchestrator",
+            "phase-8-program-intel-passive-recon",
         ],
     )

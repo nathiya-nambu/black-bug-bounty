@@ -136,3 +136,23 @@ class ScopeDecisionResponse(BaseModel):
     resolved_ips: list[str] = Field(default_factory=list)
     effective_max_rps: float = 0.0
     requires_human_approval: bool = False
+
+
+class AnalyzePolicyRequest(BaseModel):
+    policy_text: str = Field(min_length=10, max_length=50000)
+
+
+class AssetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    program_id: uuid.UUID
+    target_id: uuid.UUID | None
+    asset_type: str
+    normalized_value: str
+    resolved_ips: list[str]
+    http_status: int | None
+    tech_stack: dict[str, Any]
+    in_scope_verified: bool
+    first_seen_at: datetime
+    last_seen_at: datetime
