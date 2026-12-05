@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "black-bug-bounty-ai"
-    app_version: str = "0.6.0"
+    app_version: str = "0.7.0"
     app_env: str = "development"
     app_debug: bool = False
     log_level: str = "INFO"
@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     celery_result_backend: str
     orchestrator_max_step_retries: int = 3
     orchestrator_default_budget_seconds: int = 600
+
+    # Local LLM (Ollama)
+    ai_primary_provider: str = "ollama"
+    ollama_base_url: str = "http://host.docker.internal:11434"
+    ollama_default_model: str = "qwen2.5:1.5b"
+    ollama_timeout_seconds: float = 45.0
 
     # Scope Guardian defaults
     scope_allow_private_ips: bool = False

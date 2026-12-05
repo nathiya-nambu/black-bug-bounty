@@ -12,6 +12,7 @@ from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.programs import router as programs_router
 from app.api.tools import router as tools_router
+from app.api.triage import router as triage_router
 from app.api.users import router as users_router
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -69,6 +70,7 @@ def create_app() -> FastAPI:
     app.include_router(programs_router)
     app.include_router(jobs_router)
     app.include_router(tools_router)
+    app.include_router(triage_router)
 
     return app
 

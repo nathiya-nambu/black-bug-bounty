@@ -1,1 +1,0 @@
-{"runs": [{"results": [{"level": "warning", "locations": [{"physicalLocation": {"artifactLocation": {"uri": "app/views.py"}, "region": {"startLine": 19}}}], "message": {"text": "Unescaped template output."}, "ruleId": "python.security.xss"}], "tool": {"driver": {"name": "Semgrep OSS", "rules": []}}}], "version": "2.1.0"}

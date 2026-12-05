@@ -4,11 +4,12 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.agents.passive_recon import run_passive_recon
-from app.db.models import Job, Program, Target
+from app.agents.triage_agent import triage_finding_payload
+from app.db.models import AgentRun, Finding, Job, ModelUsage, Program, Target
 from app.orchestrator.contracts import AgentInput, AgentOutput, StepSpec, WorkflowDefinition
 from app.orchestrator.recovery import (
     PermanentWorkflowError,
@@ -97,6 +98,28 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Record approved pre-flight validation readiness summary.",
+            ),
+        ),
+    ),
+    "WF-07": WorkflowDefinition(
+        workflow_code="WF-07",
+        name="AI Finding Triage Pipeline",
+        description="Triages open hypothesis findings using Agent 07 (local Ollama + deterministic fallback) and logs ModelUsage telemetry.",
+        default_execution_mode="evidence_ingest",
+        requires_target=False,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_07_finding_triage",
+                agent_code="agent_07_finding_triage",
+                description="Evaluate hypothesis findings via local LLM with fail-closed status guardrails.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize triaged findings, fallback counts, and local model token usage.",
             ),
         ),
     ),
@@ -259,6 +282,99 @@ def _step_passive_recon(
     )
 
 
+def _step_finding_triage(
+    db: Session,
+    job: Job,
+    agent_input: AgentInput,
+    _resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    # Link ModelUsage records to the active AgentRun for full traceability
+    step_uuid = uuid.UUID(agent_input.job_step_id)
+    active_run = (
+        db.execute(
+            select(AgentRun)
+            .where(AgentRun.job_step_id == step_uuid)
+            .order_by(desc(AgentRun.created_at))
+            .limit(1)
+        )
+        .scalars()
+        .first()
+    )
+
+    findings = list(
+        db.execute(
+            select(Finding)
+            .where(Finding.program_id == job.program_id, Finding.status == "hypothesis")
+            .options(selectinload(Finding.evidence_items))
+        )
+        .scalars()
+        .all()
+    )
+
+    triaged_ids: list[str] = []
+    fallback_count = 0
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    warnings: list[str] = []
+
+    for finding in findings:
+        ev_meta = [e.metadata_json for e in finding.evidence_items]
+        decision = triage_finding_payload(
+            title=finding.title,
+            description=finding.description,
+            current_severity=finding.severity,
+            existing_owasp=finding.owasp_category,
+            evidence_metadata=ev_meta,
+        )
+
+        finding.status = decision.recommended_status
+        finding.severity = decision.recommended_severity
+        finding.owasp_category = decision.owasp_category
+        finding.cvss_score = decision.cvss_score
+        finding.confidence = decision.confidence
+        finding.impact = decision.impact
+        finding.remediation = decision.remediation
+        finding.validation_limitations = decision.validation_limitations
+
+        db.add(
+            ModelUsage(
+                agent_run_id=active_run.id if active_run else None,
+                provider=decision.provider,
+                model_name=decision.model_name,
+                prompt_tokens=decision.prompt_tokens,
+                completion_tokens=decision.completion_tokens,
+                latency_ms=decision.latency_ms,
+                is_local=True,
+                status="fallback" if decision.used_fallback else "succeeded",
+            )
+        )
+
+        triaged_ids.append(str(finding.id))
+        if decision.used_fallback:
+            fallback_count += 1
+        total_prompt_tokens += decision.prompt_tokens
+        total_completion_tokens += decision.completion_tokens
+        warnings.extend(decision.warnings)
+
+    db.flush()
+    return AgentOutput(
+        agent_code="agent_07_finding_triage",
+        status="succeeded",
+        summary=(
+            f"Agent 07 triaged {len(triaged_ids)} hypothesis finding(s) "
+            f"({fallback_count} via deterministic fallback)."
+        ),
+        data={
+            "triaged_count": len(triaged_ids),
+            "triaged_finding_ids": triaged_ids,
+            "fallback_count": fallback_count,
+            "total_prompt_tokens": total_prompt_tokens,
+            "total_completion_tokens": total_completion_tokens,
+        },
+        warnings=warnings[:20],
+    )
+
+
 def _step_stale_job_scan(
     db: Session,
     job: Job,
@@ -304,6 +420,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_00_approval_verification": _step_approval_verification,
     "agent_02_scope_validation": _step_scope_validation,
     "agent_03_passive_recon": _step_passive_recon,
+    "agent_07_finding_triage": _step_finding_triage,
     "agent_12_stale_job_scan": _step_stale_job_scan,
     "agent_00_execution_summary": _step_execution_summary,
 }

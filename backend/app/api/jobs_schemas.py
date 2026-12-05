@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class CreateJobRequest(BaseModel):
     program_id: uuid.UUID
     target_id: uuid.UUID | None = None
-    workflow_code: Literal["WF-01", "WF-02", "WF-06", "WF-10"]
+    workflow_code: Literal["WF-01", "WF-02", "WF-06", "WF-07", "WF-10"]
     budget_seconds: int = Field(default=600, ge=30, le=3600)
     config: dict[str, Any] = Field(default_factory=dict)
 
