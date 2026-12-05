@@ -10,11 +10,12 @@ from sqlalchemy.orm import Session, selectinload
 import httpx
 from app.agents.active_safe_check import run_safe_active_http_check
 from app.agents.attack_planner import build_attack_coverage_plan
+from app.agents.static_scan import VALID_SCANNERS, WorkspacePathError, run_static_repo_scan
 from app.agents.passive_recon import run_passive_recon
 from app.knowledge.retriever import format_rag_context, search_knowledge_sync
 from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
-from app.db.models import AgentRun, Asset, Finding, Job, ModelUsage, Program, Report, Target
+from app.db.models import AgentRun, Asset, Finding, Job, JobStep, ModelUsage, Program, Report, Target
 from app.orchestrator.contracts import AgentInput, AgentOutput, StepSpec, WorkflowDefinition
 from app.orchestrator.recovery import (
     PermanentWorkflowError,
@@ -97,6 +98,28 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize planned attack coverage matrix and referenced playbooks.",
+            ),
+        ),
+    ),
+    "WF-04": WorkflowDefinition(
+        workflow_code="WF-04",
+        name="Static Code, Secret & Supply-Chain Scan",
+        description="Runs allowlisted Gitleaks, Semgrep OSS, and Trivy inside storage/repos via Agent 05 and ingests deduplicated hypotheses.",
+        default_execution_mode="static_analysis",
+        requires_target=False,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_05_static_scan",
+                agent_code="agent_05_static_scan",
+                description="Execute sandboxed Gitleaks, Semgrep OSS, and Trivy scans and persist SHA-256 artifacts and findings.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize static scanner results and newly created finding hypotheses.",
             ),
         ),
     ),
@@ -386,6 +409,70 @@ def _step_attack_planner(
     )
 
 
+def _step_static_scan(
+    db: Session,
+    job: Job,
+    _agent_input: AgentInput,
+    _resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    program = db.get(Program, job.program_id)
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+    if program.authorization_status != "verified":
+        raise PermanentWorkflowError(
+            "program_not_authorized",
+            f"Program authorization_status is '{program.authorization_status}'; admin verification is required before WF-04 static scans.",
+        )
+
+    cfg = job.config or {}
+    repo_name = str(cfg.get("repo_name") or "").strip()
+    if not repo_name:
+        raise PermanentWorkflowError(
+            "missing_repo_name",
+            "WF-04 requires config.repo_name pointing to an authorized directory inside storage/repos.",
+        )
+
+    raw_scanners = cfg.get("scanners")
+    scanners = (
+        [s for s in raw_scanners if s in VALID_SCANNERS]
+        if isinstance(raw_scanners, list) and raw_scanners
+        else list(VALID_SCANNERS)
+    )
+    trivy_offline = bool(cfg.get("trivy_offline", False))
+
+    step_row = (
+        db.execute(
+            select(JobStep)
+            .where(JobStep.job_id == job.id, JobStep.step_name == "agent_05_static_scan")
+            .order_by(desc(JobStep.step_order))
+        )
+        .scalars()
+        .first()
+    )
+
+    try:
+        summary = run_static_repo_scan(
+            db,
+            program=program,
+            repo_name=repo_name,
+            scanners=scanners,  # type: ignore[arg-type]
+            job_step_id=step_row.id if step_row else None,
+            trivy_offline=trivy_offline,
+        )
+    except WorkspacePathError as exc:
+        raise PermanentWorkflowError(exc.code, exc.message) from exc
+
+    return AgentOutput(
+        agent_code="agent_05_static_scan",
+        status="succeeded",
+        summary=(
+            f"Agent 05 scanned '{repo_name}' with {', '.join(summary.scanners_requested)}: "
+            f"{summary.total_findings_created} created, {summary.total_findings_deduplicated} deduplicated."
+        ),
+        data=summary.model_dump(mode="json"),
+    )
+
+
 def _step_safe_http_check(
     db: Session,
     job: Job,
@@ -643,6 +730,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_02_scope_validation": _step_scope_validation,
     "agent_03_passive_recon": _step_passive_recon,
     "agent_04_attack_planner": _step_attack_planner,
+    "agent_05_static_scan": _step_static_scan,
     "agent_06_safe_http_check": _step_safe_http_check,
     "agent_07_finding_triage": _step_finding_triage,
     "agent_09_report_generator": _step_report_generation,

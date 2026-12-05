@@ -1,0 +1,81 @@
+rules:
+  - id: bbb.py.sqli.formatted-execute
+    languages: [python]
+    severity: ERROR
+    message: "Potential SQL injection: dynamic string formatting passed directly to database execute()."
+    metadata:
+      owasp: "A05:2025-Injection"
+      cwe: "CWE-89"
+    pattern-either:
+      - pattern: '$CUR.execute(f"...")'
+      - pattern: '$CUR.execute($SQL % $ARG)'
+      - pattern: '$CUR.execute($SQL.format(...))'
+      - pattern: '$CUR.execute($SQL + $ARG)'
+
+  - id: bbb.py.rce.subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: "Potential OS command injection: subprocess invoked with shell=True."
+    metadata:
+      owasp: "A05:2025-Injection"
+      cwe: "CWE-78"
+    pattern-either:
+      - pattern: 'subprocess.run(..., shell=True, ...)'
+      - pattern: 'subprocess.Popen(..., shell=True, ...)'
+      - pattern: 'subprocess.call(..., shell=True, ...)'
+      - pattern: 'os.system($CMD)'
+
+  - id: bbb.py.deser.unsafe-load
+    languages: [python]
+    severity: ERROR
+    message: "Unsafe deserialization via pickle.loads() or yaml.load() without SafeLoader."
+    metadata:
+      owasp: "A08:2025-Software or Data Integrity Failures"
+      cwe: "CWE-502"
+    pattern-either:
+      - pattern: 'pickle.loads($DATA)'
+      - pattern: 'yaml.load($DATA)'
+
+  - id: bbb.py.auth.jwt-unverified-decode
+    languages: [python]
+    severity: ERROR
+    message: "JWT signature verification disabled during token decode."
+    metadata:
+      owasp: "A07:2025-Authentication Failures"
+      cwe: "CWE-347"
+    pattern: 'jwt.decode(..., options={"verify_signature": False, ...}, ...)'
+
+  - id: bbb.js.sqli.concat-query
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Potential SQL injection: dynamic string concatenation passed to SQL query()."
+    metadata:
+      owasp: "A05:2025-Injection"
+      cwe: "CWE-89"
+    pattern-either:
+      - pattern: '$DB.query($SQL + $X)'
+      - pattern: 'sequelize.query($SQL + $X)'
+
+  - id: bbb.js.rce.child-process-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: "Potential OS command injection via child_process.exec() or eval()."
+    metadata:
+      owasp: "A05:2025-Injection"
+      cwe: "CWE-78"
+    pattern-either:
+      - pattern: 'child_process.exec($CMD, ...)'
+      - pattern: 'eval($INPUT)'
+      - pattern: 'new Function($INPUT)'
+
+  - id: bbb.js.xss.innerhtml-sink
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: "Potential DOM XSS via direct innerHTML, outerHTML, or document.write() sink."
+    metadata:
+      owasp: "A05:2025-Injection"
+      cwe: "CWE-79"
+    pattern-either:
+      - pattern: '$EL.innerHTML = $VAL'
+      - pattern: '$EL.outerHTML = $VAL'
+      - pattern: 'document.write($VAL)'

@@ -20,6 +20,7 @@ import type {
   KnowledgeSearchHit,
   KnowledgeStats,
   UserProfile,
+  WorkspaceReposResponse,
 } from "./types";
 
 const BASE = "";
@@ -250,6 +251,29 @@ export const api = {
     request<{ rules_created: number; rules_deduplicated: number; skipped: string[] }>(
       `/api/v1/programs/${programId}/import-scope`,
       { method: "POST", body: JSON.stringify({ raw_payload, format_hint: "auto" }) },
+      token
+    ),
+
+  // Static Analysis (WF-04)
+  listStaticRepos: (token: string) =>
+    request<WorkspaceReposResponse>("/api/v1/static-scan/repos", {}, token),
+  createStaticScanJob: (
+    token: string,
+    program_id: string,
+    repo_name: string,
+    scanners: string[],
+    trivy_offline: boolean
+  ) =>
+    request<{ id: string; status: string }>(
+      "/api/v1/jobs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          program_id,
+          workflow_code: "WF-04",
+          config: { repo_name, scanners, trivy_offline },
+        }),
+      },
       token
     ),
 

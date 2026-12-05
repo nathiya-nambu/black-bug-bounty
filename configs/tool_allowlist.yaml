@@ -1,4 +1,4 @@
-version: "1.0"
+version: "1.1"
 defaults:
   max_timeout_seconds: 120
   max_output_bytes: 5242880  # 5 MiB cap per tool stdout/stderr
@@ -12,12 +12,16 @@ tools:
     requires_human_approval: false
     max_timeout_seconds: 180
     allowed_flags:
+      - "scan"
       - "--config"
       - "--sarif"
       - "--json"
       - "--quiet"
       - "--no-git-ignore"
       - "--metrics=off"
+      - "--timeout"
+      - "--max-target-bytes"
+      - "--disable-version-check"
     description: "Semgrep OSS static code analysis producing SARIF 2.1.0 or JSON."
 
   gitleaks:
@@ -33,7 +37,28 @@ tools:
       - "--report-format"
       - "--report-path"
       - "--exit-code"
+      - "--redact"
     description: "Gitleaks secret scanner for local repositories and artifacts."
+
+  trivy:
+    binary: "trivy"
+    category: "supply_chain"
+    execution_mode: "static_analysis"
+    requires_human_approval: false
+    max_timeout_seconds: 180
+    allowed_flags:
+      - "fs"
+      - "--format"
+      - "--scanners"
+      - "--quiet"
+      - "--exit-code"
+      - "--output"
+      - "--cache-dir"
+      - "--skip-db-update"
+      - "--offline-scan"
+      - "--severity"
+      - "--no-progress"
+    description: "Trivy filesystem scanner for dependency CVEs, IaC misconfigurations, and lockfiles producing SARIF 2.1.0."
 
   httpx_probe:
     binary: "httpx"

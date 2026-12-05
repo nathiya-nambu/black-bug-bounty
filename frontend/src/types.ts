@@ -245,3 +245,9 @@ export interface CoverageEntry {
   notes: string | null;
   last_tested_at: string | null;
 }
+
+export interface WorkspaceReposResponse {
+  workspace_root: string;
+  repos: string[];
+  available_scanners: string[];
+}

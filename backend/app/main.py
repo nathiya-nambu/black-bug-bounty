@@ -12,6 +12,7 @@ from app.api.health import router as health_router
 from app.api.jobs import router as jobs_router
 from app.api.programs import router as programs_router
 from app.api.knowledge import router as knowledge_router
+from app.api.static_scan import router as static_scan_router
 from app.api.reports import router as reports_router
 from app.api.tools import router as tools_router
 from app.api.triage import router as triage_router
@@ -75,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(triage_router)
     app.include_router(reports_router)
     app.include_router(knowledge_router)
+    app.include_router(static_scan_router)
 
     return app
 
