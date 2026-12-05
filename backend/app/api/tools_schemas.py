@@ -39,9 +39,14 @@ class FindingResponse(BaseModel):
     id: uuid.UUID
     program_id: uuid.UUID
     title: str
+    description: str
     severity: str
     status: str
     owasp_category: str | None
     fingerprint_hash: str
+    cvss_score: float | None
     confidence: float
+    impact: str | None
+    remediation: str | None
+    validation_limitations: str | None
     created_at: datetime
