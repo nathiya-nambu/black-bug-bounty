@@ -1,5 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "./api";
+import { KnowledgeCoveragePanel } from "./KnowledgeCoveragePanel";
 import type {
   AllowlistedTool,
   AssetItem,
@@ -17,7 +18,7 @@ import type {
   UserProfile,
 } from "./types";
 
-type TabKey = "scope" | "jobs" | "findings" | "reports";
+type TabKey = "scope" | "jobs" | "findings" | "knowledge" | "reports";
 
 const SAMPLE_SARIF = JSON.stringify(
   {
@@ -104,7 +105,7 @@ export default function App() {
   const [dryRunResult, setDryRunResult] = useState<ScopeDecision | null>(null);
   const [newTargetInput, setNewTargetInput] = useState("");
 
-  const [jobWorkflow, setJobWorkflow] = useState<"WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10">("WF-01");
+  const [jobWorkflow, setJobWorkflow] = useState<"WF-01" | "WF-02" | "WF-03" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10">("WF-01");
   const [jobTargetId, setJobTargetId] = useState("");
 
   const [sarifText, setSarifText] = useState("");
@@ -650,6 +651,12 @@ export default function App() {
                   Findings & AI Triage ({findings.length})
                 </button>
                 <button
+                  className={`tab ${activeTab === "knowledge" ? "active" : ""}`}
+                  onClick={() => setActiveTab("knowledge")}
+                >
+                  Knowledge & Coverage
+                </button>
+                <button
                   className={`tab ${activeTab === "reports" ? "active" : ""}`}
                   onClick={() => setActiveTab("reports")}
                 >
@@ -884,12 +891,13 @@ export default function App() {
                         value={jobWorkflow}
                         onChange={(e) =>
                           setJobWorkflow(
-                            e.target.value as "WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10"
+                            e.target.value as "WF-01" | "WF-02" | "WF-03" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10"
                           )
                         }
                       >
                         <option value="WF-01">WF-01 · Scope Validation</option>
                         <option value="WF-02">WF-02 · Passive Recon (DNS + CT)</option>
+                        <option value="WF-03">WF-03 · Attack Planner & Playbook Router (Agent 04)</option>
                         <option value="WF-05">WF-05 · Safe Active HTTP Inspection (Admin Approval)</option>
                         <option value="WF-06">WF-06 · Active Check Pre-Flight (Admin Approval)</option>
                         <option value="WF-07">WF-07 · AI Batch Finding Triage (Ollama)</option>
@@ -1138,6 +1146,17 @@ export default function App() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {activeTab === "knowledge" && (
+                <KnowledgeCoveragePanel
+                  token={token}
+                  programId={programDetail.id}
+                  user={user}
+                  onNotice={flashNotice}
+                  onError={flashError}
+                  onScopeImported={() => loadSelectedProgram(token, programDetail.id)}
+                />
               )}
 
               {activeTab === "reports" && (

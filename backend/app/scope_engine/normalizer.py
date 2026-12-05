@@ -115,6 +115,20 @@ def normalize_url_path(raw_path: str) -> str:
 
 def normalize_target_url(raw_input: str) -> NormalizedTarget:
     """Parses and canonicalizes a target URL or bare hostname with strict parser-confusion defenses."""
+    if isinstance(raw_input, str):
+        if "\\" in raw_input:
+            raise NormalizationError(
+                "backslash_not_allowed",
+                "Backslash characters are rejected to prevent URL authority parser confusion.",
+            )
+        _trimmed_raw = raw_input.strip()
+        _pre_authority = _trimmed_raw.split("://", 1)[1] if "://" in _trimmed_raw else _trimmed_raw
+        _pre_authority = _pre_authority.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+        if "%" in _pre_authority:
+            raise NormalizationError(
+                "percent_encoded_host_not_allowed",
+                "Percent-encoded characters in URL host/authority are rejected fail-closed.",
+            )
     candidate = raw_input.strip()
     if not candidate:
         raise NormalizationError("empty_target", "Target URL or hostname cannot be empty.")

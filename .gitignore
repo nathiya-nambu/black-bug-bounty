@@ -51,3 +51,4 @@ Thumbs.db
 *.swp
 storage/artifacts/
 storage/reports/
+storage/knowledge_imports/

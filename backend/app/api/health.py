@@ -134,5 +134,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-12-operator-dashboard",
             "phase-13-safe-active-validation-lab",
             "phase-13-safe-active-checks-lab",
+            "phase-14-unified-knowledge-coverage",
         ],
     )

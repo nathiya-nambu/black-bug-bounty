@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session, selectinload
 
 import httpx
 from app.agents.active_safe_check import run_safe_active_http_check
+from app.agents.attack_planner import build_attack_coverage_plan
 from app.agents.passive_recon import run_passive_recon
+from app.knowledge.retriever import format_rag_context, search_knowledge_sync
 from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
 from app.db.models import AgentRun, Asset, Finding, Job, ModelUsage, Program, Report, Target
@@ -73,6 +75,28 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize discovered assets, filtered out-of-scope hosts, and warnings.",
+            ),
+        ),
+    ),
+    "WF-03": WorkflowDefinition(
+        workflow_code="WF-03",
+        name="Attack Surface Planning & Playbook Routing",
+        description="Maps program assets, endpoints, and findings to RoE-safe playbooks via Agent 04 and updates coverage_ledger.",
+        default_execution_mode="evidence_ingest",
+        requires_target=False,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_04_attack_planner",
+                agent_code="agent_04_attack_planner",
+                description="Detect program tech stack and populate OWASP Top 10:2025 coverage ledger from indexed playbooks.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize planned attack coverage matrix and referenced playbooks.",
             ),
         ),
     ),
@@ -341,6 +365,27 @@ def _step_passive_recon(
     )
 
 
+def _step_attack_planner(
+    db: Session,
+    job: Job,
+    _agent_input: AgentInput,
+    _resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    program = db.get(Program, job.program_id)
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+    summary = build_attack_coverage_plan(db, program=program)
+    return AgentOutput(
+        agent_code="agent_04_attack_planner",
+        status="succeeded",
+        summary=(
+            f"Agent 04 planned {summary.total_coverage_entries} coverage item(s) "
+            f"({summary.entries_created} created, {summary.knowledge_chunks_referenced} playbook ref(s))."
+        ),
+        data=summary.model_dump(mode="json"),
+    )
+
+
 def _step_safe_http_check(
     db: Session,
     job: Job,
@@ -431,12 +476,14 @@ def _step_finding_triage(
 
     for finding in findings:
         ev_meta = [e.metadata_json for e in finding.evidence_items]
+        rag_hits = search_knowledge_sync(db, query=f"{finding.title} {finding.description[:160]}", limit=3)
         decision = triage_finding_payload(
             title=finding.title,
             description=finding.description,
             current_severity=finding.severity,
             existing_owasp=finding.owasp_category,
             evidence_metadata=ev_meta,
+            knowledge_context=format_rag_context(rag_hits),
         )
 
         finding.status = decision.recommended_status
@@ -595,6 +642,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_00_approval_verification": _step_approval_verification,
     "agent_02_scope_validation": _step_scope_validation,
     "agent_03_passive_recon": _step_passive_recon,
+    "agent_04_attack_planner": _step_attack_planner,
     "agent_06_safe_http_check": _step_safe_http_check,
     "agent_07_finding_triage": _step_finding_triage,
     "agent_09_report_generator": _step_report_generation,

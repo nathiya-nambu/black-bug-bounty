@@ -521,3 +521,79 @@ class ModelUsage(Base):
     )
 
     agent_run: Mapped[AgentRun | None] = relationship(back_populates="model_usages")
+
+
+# 16. knowledge_chunks (RoE-filtered playbooks & disclosed-report RAG corpus)
+class KnowledgeChunk(TimestampMixin, Base):
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        UniqueConstraint("content_sha256", name="uq_knowledge_chunks_sha256"),
+        CheckConstraint(
+            "source_corpus IN ('claude_bughunter', 'claude_red_snail', 'disclosed_report', 'custom')",
+            name="valid_knowledge_corpus",
+        ),
+        CheckConstraint(
+            "roe_tier IN ('tier1_web_api', 'tier2_ai_oss')",
+            name="valid_knowledge_roe_tier",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    source_corpus: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    source_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    skill_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    section_heading: Mapped[str] = mapped_column(String(255), nullable=False)
+    vuln_class: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    roe_tier: Mapped[str] = mapped_column(String(24), nullable=False, index=True)
+    tech_tags: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_estimate: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+
+
+# 17. coverage_ledger (Autopilot attack coverage matrix per program)
+class CoverageLedger(TimestampMixin, Base):
+    __tablename__ = "coverage_ledger"
+    __table_args__ = (
+        UniqueConstraint(
+            "program_id",
+            "vuln_class",
+            "playbook_skill",
+            name="uq_coverage_program_vuln_skill",
+        ),
+        CheckConstraint(
+            "status IN ('planned', 'in_progress', 'tested_clean', 'finding_flagged', 'not_applicable')",
+            name="valid_coverage_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'medium', 'high', 'critical')",
+            name="valid_coverage_priority",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()")
+    )
+    program_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("programs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    asset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("assets.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    endpoint_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("endpoints.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    vuln_class: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    playbook_skill: Mapped[str] = mapped_column(String(128), nullable=False)
+    owasp_2025_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="planned", server_default="planned")
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="medium", server_default="medium")
+    matched_tech_tags: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

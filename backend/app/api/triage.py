@@ -22,6 +22,7 @@ from app.core.deps import get_current_user, require_roles
 from app.core.exceptions import AppError
 from app.db.models import Finding, ModelUsage, User
 from app.db.session import get_async_db
+from app.knowledge.retriever import format_rag_context, search_knowledge_async
 from app.llm.ollama_client import check_ollama_health
 
 router = APIRouter(prefix="/api/v1", tags=["AI Triage & LLM Telemetry"])
@@ -96,6 +97,9 @@ async def triage_single_finding(
         )
 
     ev_meta = [e.metadata_json for e in finding.evidence_items]
+    rag_hits = await search_knowledge_async(
+        db, query=f"{finding.title} {finding.description[:160]}", limit=3
+    )
     decision = await asyncio.to_thread(
         triage_finding_payload,
         title=finding.title,
@@ -103,6 +107,7 @@ async def triage_single_finding(
         current_severity=finding.severity,
         existing_owasp=finding.owasp_category,
         evidence_metadata=ev_meta,
+        knowledge_context=format_rag_context(rag_hits),
     )
 
     finding.status = decision.recommended_status

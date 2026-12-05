@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     # Application
     app_name: str = "black-bug-bounty-ai"
-    app_version: str = "1.0.0"
+    app_version: str = "1.1.0"
     app_env: str = "development"
     app_debug: bool = False
     log_level: str = "INFO"

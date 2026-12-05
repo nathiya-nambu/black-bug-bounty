@@ -16,6 +16,9 @@ import type {
   ScopeRule,
   TargetItem,
   TriageActionResponse,
+  CoverageEntry,
+  KnowledgeSearchHit,
+  KnowledgeStats,
   UserProfile,
 } from "./types";
 
@@ -177,7 +180,7 @@ export const api = {
     body: {
       program_id: string;
       target_id?: string | null;
-      workflow_code: "WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10";
+      workflow_code: "WF-01" | "WF-02" | "WF-03" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10";
       config?: Record<string, unknown>;
     }
   ) =>
@@ -217,6 +220,36 @@ export const api = {
     request<FindingItem>(
       `/api/v1/findings/${findingId}/status`,
       { method: "PATCH", body: JSON.stringify({ status, reason }) },
+      token
+    ),
+
+  // Knowledge Base, Coverage Ledger & Scope Import
+  knowledgeStats: (token: string) =>
+    request<KnowledgeStats>("/api/v1/knowledge/stats", {}, token),
+  searchKnowledge: (token: string, q: string) =>
+    request<KnowledgeSearchHit[]>(
+      `/api/v1/knowledge/search?q=${encodeURIComponent(q)}&limit=6`,
+      {},
+      token
+    ),
+  listCoverage: (token: string, programId: string) =>
+    request<CoverageEntry[]>(`/api/v1/programs/${programId}/coverage`, {}, token),
+  planCoverage: (token: string, programId: string) =>
+    request<{ total_coverage_entries: number; entries_created: number; knowledge_chunks_referenced: number }>(
+      `/api/v1/programs/${programId}/coverage/plan`,
+      { method: "POST" },
+      token
+    ),
+  updateCoverage: (token: string, entryId: string, status: CoverageEntry["status"]) =>
+    request<CoverageEntry>(
+      `/api/v1/coverage/${entryId}`,
+      { method: "PATCH", body: JSON.stringify({ status }) },
+      token
+    ),
+  importScope: (token: string, programId: string, raw_payload: string) =>
+    request<{ rules_created: number; rules_deduplicated: number; skipped: string[] }>(
+      `/api/v1/programs/${programId}/import-scope`,
+      { method: "POST", body: JSON.stringify({ raw_payload, format_hint: "auto" }) },
       token
     ),
 

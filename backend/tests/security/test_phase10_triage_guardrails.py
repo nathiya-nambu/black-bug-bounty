@@ -65,6 +65,6 @@ def test_agent_07_falls_back_deterministically_when_ollama_fails() -> None:
     assert decision.used_fallback is True
     assert decision.recommended_status == "needs_review"
     assert decision.recommended_severity == "high"
-    assert decision.owasp_category == "A02:2021-Cryptographic Failures"
+    assert decision.owasp_category == "A04:2025-Cryptographic Failures"
     assert decision.cvss_score == 7.5
     assert decision.latency_ms == 1500

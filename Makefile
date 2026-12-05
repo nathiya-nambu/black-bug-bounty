@@ -1,4 +1,4 @@
-.PHONY: help verify-phase2 init-env check-env build build-frontend up down ps logs worker-logs migrate migrate-check db-health api-health frontend-health db-backup test lab-up lab-seed lab-down
+.PHONY: help verify-phase2 init-env check-env build build-frontend up down ps logs worker-logs migrate migrate-check db-health api-health frontend-health db-backup test lab-up lab-seed lab-down ingest-knowledge
 
 help:
 	@echo "Black Bug Bounty AI — Available Make Targets"
@@ -89,3 +89,6 @@ lab-down: check-env
 	docker compose -f docker-compose.yml -f docker-compose.lab.yml stop juice-shop
 	docker compose -f docker-compose.yml -f docker-compose.lab.yml rm -f juice-shop
 	docker compose up -d --force-recreate backend worker
+
+ingest-knowledge: check-env
+	docker compose exec backend python -m app.knowledge.cli

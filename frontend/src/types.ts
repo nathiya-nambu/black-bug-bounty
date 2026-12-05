@@ -213,3 +213,35 @@ export interface AllowlistedTool {
   allowed_flags: string[];
   description: string;
 }
+
+export interface KnowledgeStats {
+  total_chunks: number;
+  by_corpus: Record<string, number>;
+  by_roe_tier: Record<string, number>;
+  top_vuln_classes: Record<string, number>;
+}
+
+export interface KnowledgeSearchHit {
+  id: string;
+  source_corpus: string;
+  skill_name: string;
+  section_heading: string;
+  vuln_class: string;
+  roe_tier: string;
+  tech_tags: string[];
+  excerpt: string;
+  rank_score: number;
+}
+
+export interface CoverageEntry {
+  id: string;
+  program_id: string;
+  vuln_class: string;
+  playbook_skill: string;
+  owasp_2025_category: string | null;
+  status: "planned" | "in_progress" | "tested_clean" | "finding_flagged" | "not_applicable";
+  priority: "low" | "medium" | "high" | "critical";
+  matched_tech_tags: string[];
+  notes: string | null;
+  last_tested_at: string | null;
+}
