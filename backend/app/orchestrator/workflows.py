@@ -7,6 +7,8 @@ from typing import Any
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
+import httpx
+from app.agents.active_safe_check import run_safe_active_http_check
 from app.agents.passive_recon import run_passive_recon
 from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
@@ -71,6 +73,40 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize discovered assets, filtered out-of-scope hosts, and warnings.",
+            ),
+        ),
+    ),
+    "WF-05": WorkflowDefinition(
+        workflow_code="WF-05",
+        name="Safe Active HTTP Inspection",
+        description="Admin-approved, rate-limited HTTP header, CORS, cookie, and redirect-chain security check via Agent 06.",
+        default_execution_mode="active_safe_check",
+        requires_target=True,
+        requires_human_approval=True,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_00_approval_verification",
+                agent_code="agent_00_orchestrator",
+                description="Fail-closed verification that an administrator approved this active inspection.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_02_scope_validation",
+                agent_code="agent_02_scope_guardian",
+                description="Validate target against active_safe_check scope rules and SSRF guard.",
+            ),
+            StepSpec(
+                step_order=3,
+                step_name="agent_06_safe_http_check",
+                agent_code="agent_06_safe_http_check",
+                description="Run non-destructive rate-limited HTTP inspection and record redacted evidence.",
+            ),
+            StepSpec(
+                step_order=4,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize HTTP status, findings created, and SHA-256 artifact reference.",
             ),
         ),
     ),
@@ -305,6 +341,59 @@ def _step_passive_recon(
     )
 
 
+def _step_safe_http_check(
+    db: Session,
+    job: Job,
+    agent_input: AgentInput,
+    resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    if job.target_id is None:
+        raise PermanentWorkflowError("missing_target", "Safe active HTTP check requires a target_id.")
+    if job.approval_status != "approved" or not agent_input.human_approved:
+        raise PermanentWorkflowError(
+            "approval_required",
+            "Agent 06 requires explicit administrator approval before active HTTP inspection.",
+        )
+
+    stmt = (
+        select(Program)
+        .where(Program.id == job.program_id)
+        .options(selectinload(Program.scope_rules))
+    )
+    program = db.execute(stmt).scalar_one_or_none()
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+
+    target = db.get(Target, job.target_id)
+    if target is None or target.program_id != program.id:
+        raise PermanentWorkflowError("target_not_found", "Associated target no longer exists.")
+
+    try:
+        summary = run_safe_active_http_check(
+            db,
+            program=program,
+            target=target,
+            resolver=resolver,
+        )
+    except PermissionError as exc:
+        raise PermanentWorkflowError("scope_denied", str(exc)) from exc
+    except httpx.TimeoutException as exc:
+        raise TransientWorkflowError("tool_timeout", f"HTTP request timed out: {exc}") from exc
+    except httpx.HTTPError as exc:
+        raise TransientWorkflowError("transient_network_error", f"HTTP connectivity error: {exc}") from exc
+
+    return AgentOutput(
+        agent_code="agent_06_safe_http_check",
+        status="succeeded",
+        summary=(
+            f"Safe HTTP check on {summary.final_url} (HTTP {summary.http_status}): "
+            f"{summary.findings_created} new hypothesis finding(s), {summary.findings_deduplicated} deduplicated."
+        ),
+        data=summary.model_dump(mode="json"),
+        warnings=summary.warnings,
+    )
+
+
 def _step_finding_triage(
     db: Session,
     job: Job,
@@ -506,6 +595,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_00_approval_verification": _step_approval_verification,
     "agent_02_scope_validation": _step_scope_validation,
     "agent_03_passive_recon": _step_passive_recon,
+    "agent_06_safe_http_check": _step_safe_http_check,
     "agent_07_finding_triage": _step_finding_triage,
     "agent_09_report_generator": _step_report_generation,
     "agent_12_stale_job_scan": _step_stale_job_scan,

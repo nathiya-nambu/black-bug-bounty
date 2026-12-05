@@ -104,7 +104,7 @@ export default function App() {
   const [dryRunResult, setDryRunResult] = useState<ScopeDecision | null>(null);
   const [newTargetInput, setNewTargetInput] = useState("");
 
-  const [jobWorkflow, setJobWorkflow] = useState<"WF-01" | "WF-02" | "WF-06" | "WF-07" | "WF-08" | "WF-10">("WF-01");
+  const [jobWorkflow, setJobWorkflow] = useState<"WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10">("WF-01");
   const [jobTargetId, setJobTargetId] = useState("");
 
   const [sarifText, setSarifText] = useState("");
@@ -358,7 +358,7 @@ export default function App() {
     if (!token || !programDetail) return;
     setBusyAction("dispatch_job");
     try {
-      const needsTarget = ["WF-01", "WF-02", "WF-06"].includes(jobWorkflow);
+      const needsTarget = ["WF-01", "WF-02", "WF-05", "WF-06"].includes(jobWorkflow);
       const created = await api.createJob(token, {
         program_id: programDetail.id,
         target_id: needsTarget ? jobTargetId || null : null,
@@ -884,19 +884,20 @@ export default function App() {
                         value={jobWorkflow}
                         onChange={(e) =>
                           setJobWorkflow(
-                            e.target.value as "WF-01" | "WF-02" | "WF-06" | "WF-07" | "WF-08" | "WF-10"
+                            e.target.value as "WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10"
                           )
                         }
                       >
                         <option value="WF-01">WF-01 · Scope Validation</option>
                         <option value="WF-02">WF-02 · Passive Recon (DNS + CT)</option>
+                        <option value="WF-05">WF-05 · Safe Active HTTP Inspection (Admin Approval)</option>
                         <option value="WF-06">WF-06 · Active Check Pre-Flight (Admin Approval)</option>
                         <option value="WF-07">WF-07 · AI Batch Finding Triage (Ollama)</option>
                         <option value="WF-08">WF-08 · Report Generation</option>
                         <option value="WF-10">WF-10 · Agent 12 Stale-Job Sweep</option>
                       </select>
 
-                      {["WF-01", "WF-02", "WF-06"].includes(jobWorkflow) && (
+                      {["WF-01", "WF-02", "WF-05", "WF-06"].includes(jobWorkflow) && (
                         <select
                           style={{ flex: 1 }}
                           value={jobTargetId}

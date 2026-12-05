@@ -132,5 +132,7 @@ async def system_info() -> SystemInfoResponse:
             "phase-10-ai-triage-ollama",
             "phase-11-report-generator-wf08",
             "phase-12-operator-dashboard",
+            "phase-13-safe-active-validation-lab",
+            "phase-13-safe-active-checks-lab",
         ],
     )

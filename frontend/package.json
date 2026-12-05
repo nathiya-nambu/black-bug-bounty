@@ -1,7 +1,7 @@
 {
   "name": "black-bug-bounty-dashboard",
   "private": true,
-  "version": "0.9.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 5173",

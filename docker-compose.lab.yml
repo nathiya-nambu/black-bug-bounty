@@ -1,0 +1,31 @@
+# Opt-in isolated local lab overlay for testing against OWASP Juice Shop.
+# Usage:
+#   make lab-up    -> launches bbb_juice_shop on 127.0.0.1:3000 & enables local private-IP lab mode
+#   make lab-down  -> stops bbb_juice_shop & restores fail-closed SCOPE_ALLOW_PRIVATE_IPS=false
+
+services:
+  backend:
+    environment:
+      SCOPE_ALLOW_PRIVATE_IPS: "true"
+
+  worker:
+    environment:
+      SCOPE_ALLOW_PRIVATE_IPS: "true"
+
+  juice-shop:
+    image: bkimminich/juice-shop:latest
+    container_name: bbb_juice_shop
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks:
+      - bbb_internal
+    mem_limit: 512m
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/rest/admin/application-version || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s

@@ -1,4 +1,4 @@
-.PHONY: help verify-phase2 init-env check-env build build-frontend up down ps logs worker-logs migrate migrate-check db-health api-health frontend-health db-backup test
+.PHONY: help verify-phase2 init-env check-env build build-frontend up down ps logs worker-logs migrate migrate-check db-health api-health frontend-health db-backup test lab-up lab-seed lab-down
 
 help:
 	@echo "Black Bug Bounty AI — Available Make Targets"
@@ -19,6 +19,9 @@ help:
 	@echo "  make frontend-health  Verify live Dashboard UI and Nginx /health proxy on port 5173"
 	@echo "  make db-backup        Create SHA-256 verified PostgreSQL dump"
 	@echo "  make test             Run full pytest suite inside running backend container"
+	@echo "  make lab-up           Start isolated OWASP Juice Shop lab (opt-in local private-IP mode)"
+	@echo "  make lab-seed         Seed verified OWASP Juice Shop lab program via authenticated API"
+	@echo "  make lab-down         Stop Juice Shop lab and restore fail-closed defaults"
 
 verify-phase2:
 	@bash scripts/verify_phase2.sh
@@ -75,3 +78,14 @@ db-backup: check-env
 
 test: check-env
 	docker compose exec backend pytest -v
+
+lab-up: check-env
+	docker compose -f docker-compose.yml -f docker-compose.lab.yml up -d
+
+lab-seed:
+	python3 scripts/seed_juice_shop_lab.py
+
+lab-down: check-env
+	docker compose -f docker-compose.yml -f docker-compose.lab.yml stop juice-shop
+	docker compose -f docker-compose.yml -f docker-compose.lab.yml rm -f juice-shop
+	docker compose up -d --force-recreate backend worker

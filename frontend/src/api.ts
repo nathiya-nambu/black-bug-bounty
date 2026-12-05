@@ -177,7 +177,7 @@ export const api = {
     body: {
       program_id: string;
       target_id?: string | null;
-      workflow_code: "WF-01" | "WF-02" | "WF-06" | "WF-07" | "WF-08" | "WF-10";
+      workflow_code: "WF-01" | "WF-02" | "WF-05" | "WF-06" | "WF-07" | "WF-08" | "WF-10";
       config?: Record<string, unknown>;
     }
   ) =>
