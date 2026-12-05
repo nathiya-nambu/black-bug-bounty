@@ -8,8 +8,9 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.agents.passive_recon import run_passive_recon
+from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
-from app.db.models import AgentRun, Finding, Job, ModelUsage, Program, Target
+from app.db.models import AgentRun, Asset, Finding, Job, ModelUsage, Program, Report, Target
 from app.orchestrator.contracts import AgentInput, AgentOutput, StepSpec, WorkflowDefinition
 from app.orchestrator.recovery import (
     PermanentWorkflowError,
@@ -120,6 +121,28 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize triaged findings, fallback counts, and local model token usage.",
+            ),
+        ),
+    ),
+    "WF-08": WorkflowDefinition(
+        workflow_code="WF-08",
+        name="Report Generation Pipeline",
+        description="Compiles verified assets and findings into a SHA-256 verified Markdown or HTML report via Agent 09.",
+        default_execution_mode="evidence_ingest",
+        requires_target=False,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_09_report_generator",
+                agent_code="agent_09_report_generator",
+                description="Render findings & assets into a SHA-256 verified report artifact and persist Report row.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize generated report artifact path, format, and SHA-256 digest.",
             ),
         ),
     ),
@@ -375,6 +398,69 @@ def _step_finding_triage(
     )
 
 
+def _step_report_generation(
+    db: Session,
+    job: Job,
+    agent_input: AgentInput,
+    _resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    program = db.get(Program, job.program_id)
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+
+    cfg = (agent_input.context or {}).get("config") or {}
+    report_format = str(cfg.get("report_format") or "markdown").lower()
+    if report_format not in ("markdown", "html"):
+        raise PermanentWorkflowError(
+            "invalid_report_format",
+            f"Unsupported report_format '{report_format}'. Use 'markdown' or 'html'.",
+        )
+    include_unconfirmed = bool(cfg.get("include_unconfirmed", True))
+    custom_title = cfg.get("title")
+
+    findings = list(
+        db.execute(select(Finding).where(Finding.program_id == program.id)).scalars().all()
+    )
+    assets = list(
+        db.execute(select(Asset).where(Asset.program_id == program.id)).scalars().all()
+    )
+
+    artifact = generate_program_report(
+        program=program,
+        findings=findings,
+        assets=assets,
+        report_format=report_format,  # type: ignore[arg-type]
+        title=str(custom_title) if custom_title else None,
+        include_unconfirmed=include_unconfirmed,
+    )
+
+    report = Report(
+        program_id=program.id,
+        job_id=job.id,
+        generated_by=job.initiated_by,
+        title=artifact.title,
+        report_format=artifact.report_format,
+        storage_path=artifact.storage_path,
+        sha256_hash=artifact.sha256_hash,
+        summary_stats=artifact.summary_stats,
+    )
+    db.add(report)
+    db.flush()
+
+    return AgentOutput(
+        agent_code="agent_09_report_generator",
+        status="succeeded",
+        summary=f"Generated {artifact.report_format} report '{artifact.title}' ({artifact.sha256_hash[:12]}).",
+        data={
+            "report_id": str(report.id),
+            "report_format": report.report_format,
+            "storage_path": report.storage_path,
+            "sha256_hash": report.sha256_hash,
+            "summary_stats": report.summary_stats,
+        },
+    )
+
+
 def _step_stale_job_scan(
     db: Session,
     job: Job,
@@ -421,6 +507,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_02_scope_validation": _step_scope_validation,
     "agent_03_passive_recon": _step_passive_recon,
     "agent_07_finding_triage": _step_finding_triage,
+    "agent_09_report_generator": _step_report_generation,
     "agent_12_stale_job_scan": _step_stale_job_scan,
     "agent_00_execution_summary": _step_execution_summary,
 }

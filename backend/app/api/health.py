@@ -130,5 +130,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-8-program-intel-passive-recon",
             "phase-9-sandboxed-tools-sarif",
             "phase-10-ai-triage-ollama",
+            "phase-11-report-generator-wf08",
         ],
     )
