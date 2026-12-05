@@ -1,6 +1,6 @@
 [project]
 name = "black-bug-bounty-backend"
-version = "0.5.0"
+version = "0.6.0"
 description = "Backend API, authentication, database layer, scope engine, and multi-agent orchestrator for Black Bug Bounty AI."
 requires-python = ">=3.12,<3.13"
 
