@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "./api";
 import { KnowledgeCoveragePanel } from "./KnowledgeCoveragePanel";
 import { StaticScanPanel } from "./StaticScanPanel";
+import { SurfaceIdorPanel } from "./SurfaceIdorPanel";
 import type {
   AllowlistedTool,
   AssetItem,
@@ -19,7 +20,7 @@ import type {
   UserProfile,
 } from "./types";
 
-type TabKey = "scope" | "jobs" | "findings" | "static_scan" | "knowledge" | "reports";
+type TabKey = "scope" | "jobs" | "findings" | "surface" | "static_scan" | "knowledge" | "reports";
 
 const SAMPLE_SARIF = JSON.stringify(
   {
@@ -652,6 +653,12 @@ export default function App() {
                   Findings & AI Triage ({findings.length})
                 </button>
                 <button
+                  className={`tab ${activeTab === "surface" ? "active" : ""}`}
+                  onClick={() => setActiveTab("surface")}
+                >
+                  Surface &amp; IDOR (WF-09/11)
+                </button>
+                <button
                   className={`tab ${activeTab === "static_scan" ? "active" : ""}`}
                   onClick={() => setActiveTab("static_scan")}
                 >
@@ -1153,6 +1160,18 @@ export default function App() {
                     )}
                   </div>
                 </div>
+              )}
+
+              {activeTab === "surface" && (
+                <SurfaceIdorPanel
+                  token={token}
+                  programId={programDetail.id}
+                  authorizationStatus={programDetail.authorization_status}
+                  user={user}
+                  onNotice={flashNotice}
+                  onError={flashError}
+                  onJobQueued={() => loadSelectedProgram(token, programDetail.id)}
+                />
               )}
 
               {activeTab === "static_scan" && (

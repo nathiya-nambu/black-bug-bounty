@@ -136,5 +136,6 @@ async def system_info() -> SystemInfoResponse:
             "phase-13-safe-active-checks-lab",
             "phase-14-unified-knowledge-coverage",
             "phase-15-live-static-scanners-wf04",
+            "phase-16-surface-discovery-and-idor-diff",
         ],
     )

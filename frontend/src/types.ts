@@ -251,3 +251,30 @@ export interface WorkspaceReposResponse {
   repos: string[];
   available_scanners: string[];
 }
+
+export interface SurfaceEndpointItem {
+  id: string;
+  asset_id: string;
+  origin: string;
+  http_method: string;
+  normalized_path: string;
+  sample_paths: string[];
+  auth_boundary: string;
+  owasp_wstg_categories: string[];
+  discovery_source: string;
+  created_at: string;
+}
+
+export interface SurfaceTargetItem {
+  id: string;
+  raw_input: string;
+  normalized_root: string;
+  status: string;
+}
+
+export interface SurfaceOverviewResponse {
+  program_id: string;
+  endpoints: SurfaceEndpointItem[];
+  targets: SurfaceTargetItem[];
+  waf_vendors: string[];
+}

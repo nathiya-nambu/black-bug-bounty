@@ -19,6 +19,7 @@ import type {
   CoverageEntry,
   KnowledgeSearchHit,
   KnowledgeStats,
+  SurfaceOverviewResponse,
   UserProfile,
   WorkspaceReposResponse,
 } from "./types";
@@ -272,6 +273,59 @@ export const api = {
           program_id,
           workflow_code: "WF-04",
           config: { repo_name, scanners, trivy_offline },
+        }),
+      },
+      token
+    ),
+
+  // Surface Discovery (WF-09), HAR Bridge & 2-Account IDOR Diff (WF-11)
+  getProgramSurface: (token: string, programId: string) =>
+    request<SurfaceOverviewResponse>(`/api/v1/programs/${programId}/surface`, {}, token),
+  ingestHarTraffic: (token: string, programId: string, raw_har_json: string) =>
+    request<{
+      endpoints_created: number;
+      endpoints_deduplicated: number;
+      out_of_scope_skipped: number;
+      hosts_ingested: string[];
+    }>(
+      `/api/v1/programs/${programId}/traffic/ingest`,
+      { method: "POST", body: JSON.stringify({ raw_har_json }) },
+      token
+    ),
+  createSurfaceDiscoveryJob: (token: string, program_id: string, target_id: string) =>
+    request<{ id: string; status: string }>(
+      "/api/v1/jobs",
+      {
+        method: "POST",
+        body: JSON.stringify({ program_id, target_id, workflow_code: "WF-09", config: { max_js_files: 8 } }),
+      },
+      token
+    ),
+  createIdorDiffJob: (
+    token: string,
+    program_id: string,
+    params: {
+      target_id: string | null;
+      candidate_urls: string[];
+      user_a_headers: Record<string, string>;
+      user_b_headers: Record<string, string>;
+      include_unauth: boolean;
+    }
+  ) =>
+    request<{ id: string; status: string }>(
+      "/api/v1/jobs",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          program_id,
+          target_id: params.target_id,
+          workflow_code: "WF-11",
+          config: {
+            candidate_urls: params.candidate_urls,
+            user_a_headers: params.user_a_headers,
+            user_b_headers: params.user_b_headers,
+            include_unauth: params.include_unauth,
+          },
         }),
       },
       token

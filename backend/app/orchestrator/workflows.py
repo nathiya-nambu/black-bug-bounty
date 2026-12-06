@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session, selectinload
 import httpx
 from app.agents.active_safe_check import run_safe_active_http_check
 from app.agents.attack_planner import build_attack_coverage_plan
+from app.agents.idor_diff import run_idor_diff_scan
 from app.agents.static_scan import VALID_SCANNERS, WorkspacePathError, run_static_repo_scan
+from app.agents.surface_discovery import run_surface_discovery
 from app.agents.passive_recon import run_passive_recon
 from app.knowledge.retriever import format_rag_context, search_knowledge_sync
 from app.agents.report_generator import generate_program_report
@@ -226,6 +228,56 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize generated report artifact path, format, and SHA-256 digest.",
+            ),
+        ),
+    ),
+    "WF-09": WorkflowDefinition(
+        workflow_code="WF-09",
+        name="Web/JS/API Surface Discovery & Diff",
+        description="Admin-approved bounded crawl mining JS bundles, OpenAPI specs, and WAF fingerprints into endpoints with snapshot diffing.",
+        default_execution_mode="active_safe_check",
+        requires_target=True,
+        requires_human_approval=True,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_02_scope_validation",
+                agent_code="agent_02_scope_guardian",
+                description="Verify target authorization, scope rules, and SSRF controls before surface discovery.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_06b_surface_discovery",
+                agent_code="agent_06b_surface_mapper",
+                description="Mine JS bundles, OpenAPI specs, and WAF vendors into PostgreSQL endpoints with snapshot diffing.",
+            ),
+            StepSpec(
+                step_order=3,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize newly discovered endpoints and WAF fingerprints.",
+            ),
+        ),
+    ),
+    "WF-11": WorkflowDefinition(
+        workflow_code="WF-11",
+        name="2-Account IDOR / BOLA Differential Engine",
+        description="Admin-approved dual-account (User A vs User B vs Unauth) authorization diffing via Agent 08 with automatic credential scrubbing.",
+        default_execution_mode="active_safe_check",
+        requires_target=False,
+        requires_human_approval=True,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_08_idor_diff",
+                agent_code="agent_08_idor_diff",
+                description="Replay candidate endpoints across User A, User B, and Unauth sessions and scrub tokens on completion.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize IDOR/BOLA verdicts and created hypotheses.",
             ),
         ),
     ),
@@ -468,6 +520,123 @@ def _step_static_scan(
         summary=(
             f"Agent 05 scanned '{repo_name}' with {', '.join(summary.scanners_requested)}: "
             f"{summary.total_findings_created} created, {summary.total_findings_deduplicated} deduplicated."
+        ),
+        data=summary.model_dump(mode="json"),
+    )
+
+
+def _step_surface_discovery(
+    db: Session,
+    job: Job,
+    agent_input: AgentInput,
+    resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    if job.target_id is None:
+        raise PermanentWorkflowError("missing_target", "WF-09 surface discovery requires a target_id.")
+    if job.approval_status != "approved" or not agent_input.human_approved:
+        raise PermanentWorkflowError(
+            "approval_required",
+            "Agent 06b requires explicit administrator approval before active surface discovery.",
+        )
+
+    program = db.execute(
+        select(Program).where(Program.id == job.program_id).options(selectinload(Program.scope_rules))
+    ).scalar_one_or_none()
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+
+    target = db.get(Target, job.target_id)
+    if target is None or target.program_id != program.id:
+        raise PermanentWorkflowError("target_not_found", "Associated target no longer exists.")
+
+    cfg = job.config or {}
+    max_js = int(cfg.get("max_js_files", 8))
+    try:
+        summary = run_surface_discovery(
+            db,
+            program=program,
+            target=target,
+            human_approved=True,
+            max_js_files=max_js,
+            dns_resolver=resolver,
+        )
+    except ValueError as exc:
+        raise PermanentWorkflowError("surface_scope_denied", str(exc)) from exc
+
+    return AgentOutput(
+        agent_code="agent_06b_surface_mapper",
+        status="succeeded",
+        summary=(
+            f"Agent 06b discovered {summary.endpoints_discovered} endpoint(s) "
+            f"({summary.new_endpoints_count} new in diff, {summary.scripts_analyzed} JS bundle(s), "
+            f"WAF={summary.waf_vendors or ['none']})."
+        ),
+        data=summary.model_dump(mode="json"),
+    )
+
+
+def _step_idor_diff(
+    db: Session,
+    job: Job,
+    agent_input: AgentInput,
+    resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    if job.approval_status != "approved" or not agent_input.human_approved:
+        raise PermanentWorkflowError(
+            "approval_required",
+            "Agent 08 requires explicit administrator approval before 2-account IDOR replay.",
+        )
+
+    program = db.execute(
+        select(Program).where(Program.id == job.program_id).options(selectinload(Program.scope_rules))
+    ).scalar_one_or_none()
+    if program is None:
+        raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
+
+    target = db.get(Target, job.target_id) if job.target_id else None
+    cfg = dict(job.config or {})
+    raw_a = cfg.get("user_a_headers") if isinstance(cfg.get("user_a_headers"), dict) else {}
+    raw_b = cfg.get("user_b_headers") if isinstance(cfg.get("user_b_headers"), dict) else {}
+    user_a_headers = {str(k): str(v) for k, v in raw_a.items() if k and v}
+    user_b_headers = {str(k): str(v) for k, v in raw_b.items() if k and v}
+    candidate_urls = [str(u) for u in (cfg.get("candidate_urls") or []) if u]
+    include_unauth = bool(cfg.get("include_unauth", True))
+
+    try:
+        if not user_a_headers or not user_b_headers:
+            raise PermanentWorkflowError(
+                "missing_auth_contexts",
+                "WF-11 requires both config.user_a_headers and config.user_b_headers.",
+            )
+        summary = run_idor_diff_scan(
+            db,
+            program=program,
+            target=target,
+            candidate_urls=candidate_urls,
+            user_a_headers=user_a_headers,
+            user_b_headers=user_b_headers,
+            include_unauth=include_unauth,
+            human_approved=True,
+            dns_resolver=resolver,
+        )
+    finally:
+        # Immediately scrub ephemeral auth credentials from persisted job.config
+        scrubbed = dict(job.config or {})
+        if isinstance(scrubbed.get("user_a_headers"), dict):
+            scrubbed["user_a_headers"] = {k: "[REDACTED]" for k in scrubbed["user_a_headers"].keys()}
+        if isinstance(scrubbed.get("user_b_headers"), dict):
+            scrubbed["user_b_headers"] = {k: "[REDACTED]" for k in scrubbed["user_b_headers"].keys()}
+        scrubbed["credentials_scrubbed"] = True
+        job.config = scrubbed
+        db.flush()
+
+    return AgentOutput(
+        agent_code="agent_08_idor_diff",
+        status="succeeded",
+        summary=(
+            f"Agent 08 tested {summary.urls_tested} endpoint(s) "
+            f"({summary.findings_created} IDOR/BOLA hypothesis created, "
+            f"{summary.urls_blocked_scope} blocked by scope)."
         ),
         data=summary.model_dump(mode="json"),
     )
@@ -731,6 +900,8 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_03_passive_recon": _step_passive_recon,
     "agent_04_attack_planner": _step_attack_planner,
     "agent_05_static_scan": _step_static_scan,
+    "agent_06b_surface_discovery": _step_surface_discovery,
+    "agent_08_idor_diff": _step_idor_diff,
     "agent_06_safe_http_check": _step_safe_http_check,
     "agent_07_finding_triage": _step_finding_triage,
     "agent_09_report_generator": _step_report_generation,
