@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 import httpx
@@ -17,7 +17,7 @@ from app.agents.passive_recon import run_passive_recon
 from app.knowledge.retriever import format_rag_context, search_knowledge_sync
 from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
-from app.db.models import AgentRun, Asset, Finding, Job, JobStep, ModelUsage, Program, Report, Target
+from app.db.models import AgentRun, Asset, Evidence, Finding, Job, JobStep, ModelUsage, Program, Report, Target
 from app.orchestrator.contracts import AgentInput, AgentOutput, StepSpec, WorkflowDefinition
 from app.orchestrator.recovery import (
     PermanentWorkflowError,
@@ -27,6 +27,7 @@ from app.orchestrator.recovery import (
 from app.scope_engine.dns_ssrf import DnsResolverFunc
 from app.scope_engine.normalizer import normalize_target_url
 from app.scope_engine.service import build_scope_guardian_for_program
+from app.validation_engine.evidence_verifier import verify_artifact
 
 StepHandler = Callable[[Session, Job, AgentInput, DnsResolverFunc | None], AgentOutput]
 
@@ -300,6 +301,29 @@ WORKFLOW_REGISTRY: dict[str, WorkflowDefinition] = {
                 step_name="agent_00_execution_summary",
                 agent_code="agent_00_orchestrator",
                 description="Summarize recovery sweep counts and operational status.",
+            ),
+        ),
+    ),
+
+    "WF-17": WorkflowDefinition(
+        workflow_code="WF-17",
+        name="Evidence Integrity Verification",
+        description="Audits program-scoped evidence artifacts for trusted-root containment and SHA-256 integrity; does not validate findings.",
+        default_execution_mode="passive_recon",
+        requires_target=False,
+        requires_human_approval=False,
+        steps=(
+            StepSpec(
+                step_order=1,
+                step_name="agent_17_evidence_integrity",
+                agent_code="agent_17_evidence_integrity",
+                description="Verify artifact paths and recorded SHA-256 digests for evidence attributable to this program.",
+            ),
+            StepSpec(
+                step_order=2,
+                step_name="agent_00_execution_summary",
+                agent_code="agent_00_orchestrator",
+                description="Summarize evidence integrity audit results.",
             ),
         ),
     ),
@@ -894,6 +918,79 @@ def _step_execution_summary(
     )
 
 
+
+
+def _step_evidence_integrity(
+    db: Session,
+    job: Job,
+    _agent_input: AgentInput,
+    _resolver: DnsResolverFunc | None,
+) -> AgentOutput:
+    # Evidence is attributable through its Finding and/or Asset. Exclude
+    # records whose associations conflict across program boundaries.
+    query = (
+        select(Evidence)
+        .outerjoin(Finding, Evidence.finding_id == Finding.id)
+        .outerjoin(Asset, Evidence.asset_id == Asset.id)
+        .where(
+            or_(
+                (Finding.program_id == job.program_id)
+                & or_(Asset.id.is_(None), Asset.program_id == job.program_id),
+                (Asset.program_id == job.program_id) & Finding.id.is_(None),
+            )
+        )
+        .order_by(Evidence.created_at, Evidence.id)
+    )
+    evidence_rows = db.execute(query).scalars().all()
+    trusted_root = "/app/storage/artifacts"
+    results: list[dict[str, Any]] = []
+    counts = {"supported": 0, "rejected": 0, "inconclusive": 0}
+
+    for evidence in evidence_rows:
+        if not evidence.storage_path:
+            verification_status = "inconclusive"
+            digest = None
+            message = "Evidence has no stored artifact path."
+        else:
+            verification = verify_artifact(
+                evidence.storage_path,
+                evidence.sha256_hash,
+                trusted_root=trusted_root,
+            )
+            verification_status = verification.status
+            digest = verification.sha256
+            message = verification.message
+        counts[verification_status] += 1
+        results.append(
+            {
+                "evidence_id": str(evidence.id),
+                "artifact_type": evidence.artifact_type,
+                "status": verification_status,
+                "recorded_sha256": evidence.sha256_hash,
+                "computed_sha256": digest,
+                "message": message,
+            }
+        )
+
+    return AgentOutput(
+        agent_code="agent_17_evidence_integrity",
+        status="succeeded",
+        summary=(
+            f"Audited {len(results)} program-scoped evidence item(s): "
+            f"{counts['supported']} supported, {counts['rejected']} rejected, "
+            f"{counts['inconclusive']} inconclusive."
+        ),
+        data={
+            "program_id": str(job.program_id),
+            "trusted_root": trusted_root,
+            "total": len(results),
+            "counts": counts,
+            "results": results,
+            "finding_mutations": 0,
+        },
+    )
+
+
 STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_00_approval_verification": _step_approval_verification,
     "agent_02_scope_validation": _step_scope_validation,
@@ -906,6 +1003,7 @@ STEP_HANDLERS: dict[str, StepHandler] = {
     "agent_07_finding_triage": _step_finding_triage,
     "agent_09_report_generator": _step_report_generation,
     "agent_12_stale_job_scan": _step_stale_job_scan,
+    "agent_17_evidence_integrity": _step_evidence_integrity,
     "agent_00_execution_summary": _step_execution_summary,
 }
 
