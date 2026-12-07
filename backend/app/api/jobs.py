@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -239,41 +239,66 @@ async def approve_or_deny_job(
     admin: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_async_db),
 ) -> JobDetailResponse:
-    job = await _load_job_detail(db, job_id)
-    if job.status != "awaiting_approval" or job.approval_status != "pending":
+    now = datetime.now(timezone.utc)
+
+    values = {
+        "approved_by": admin.id,
+        "approval_status": "approved" if payload.approved else "denied",
+        "status": "queued" if payload.approved else "cancelled",
+    }
+
+    if not payload.approved:
+        values["completed_at"] = now
+        values["error_message"] = f"Denied by administrator: {payload.reason}"
+
+    result = await db.execute(
+        update(Job)
+        .where(
+            Job.id == job_id,
+            Job.status == "awaiting_approval",
+            Job.approval_status == "pending",
+        )
+        .values(**values)
+        .returning(Job.id)
+        .execution_options(synchronize_session="fetch")
+    )
+
+    transitioned_job_id = result.scalar_one_or_none()
+
+    if transitioned_job_id is None:
+        await db.rollback()
+
+        existing = await db.get(Job, job_id)
+        if existing is None:
+            raise AppError(
+                message="Job not found.",
+                code="job_not_found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
+
         raise AppError(
-            message=f"Job is not awaiting approval (current status: '{job.status}').",
+            message=f"Job is not awaiting approval (current status: '{existing.status}').",
             code="job_not_awaiting_approval",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
-
-    job.approved_by = admin.id
-    if payload.approved:
-        job.approval_status = "approved"
-        job.status = "queued"
-    else:
-        job.approval_status = "denied"
-        job.status = "cancelled"
-        job.completed_at = datetime.now(timezone.utc)
-        job.error_message = f"Denied by administrator: {payload.reason}"
 
     await write_audit_log(
         db,
         action="job.approval_updated",
         resource_type="job",
-        resource_id=str(job.id),
+        resource_id=str(transitioned_job_id),
         user_id=admin.id,
         source_ip=_client_ip(request),
         details={"approved": payload.approved, "reason": payload.reason},
     )
+
     await db.commit()
 
     if payload.approved:
-        dispatch_job_execution(str(job.id))
+        dispatch_job_execution(str(transitioned_job_id))
 
-    refreshed = await _load_job_detail(db, job.id)
+    refreshed = await _load_job_detail(db, transitioned_job_id)
     return JobDetailResponse.model_validate(refreshed)
-
 
 @router.post(
     "/jobs/{job_id}/cancel",
