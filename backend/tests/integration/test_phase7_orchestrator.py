@@ -10,6 +10,7 @@ from sqlalchemy import delete
 from app.api import jobs as jobs_api
 from app.core.security import hash_password
 from app.db.models import AuditLog, Job, JobStep, Program, ScopeRule, Target, User
+from app.orchestrator.workflows import get_workflow_definition
 from app.db.session import SyncSessionLocal, async_engine
 from app.main import create_app
 from app.orchestrator.contracts import AgentOutput
@@ -303,7 +304,7 @@ async def test_resume_failed_job_is_compare_and_set_and_dispatches_once(monkeypa
             )
             db.add(job)
             db.flush()
-            for spec in jobs_api.get_workflow_definition("WF-01").steps:
+            for spec in get_workflow_definition("WF-01").steps:
                 db.add(JobStep(job_id=job.id, step_order=spec.step_order, step_name=spec.step_name, status="pending"))
             db.commit()
             job_id = str(job.id)
