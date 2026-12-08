@@ -311,27 +311,54 @@ async def cancel_job(
     user: User = Depends(require_roles("admin", "analyst")),
     db: AsyncSession = Depends(get_async_db),
 ) -> JobDetailResponse:
-    job = await _load_job_detail(db, job_id)
-    if job.status not in ("queued", "awaiting_approval"):
+    # Use a conditional UPDATE as the state transition's compare-and-set.
+    # A prior read followed by ORM mutation allowed approval/dispatch to race
+    # with cancellation and overwrite a newer job state.
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        update(Job)
+        .where(
+            Job.id == job_id,
+            Job.status.in_(("queued", "awaiting_approval")),
+        )
+        .values(
+            status="cancelled",
+            completed_at=now,
+            error_message=f"Cancelled by {user.username}.",
+        )
+        .returning(Job.id)
+        .execution_options(synchronize_session="fetch")
+    )
+    cancelled_job_id = result.scalar_one_or_none()
+
+    if cancelled_job_id is None:
+        await db.rollback()
+        existing = await db.get(Job, job_id)
+        if existing is None:
+            raise AppError(
+                message="Job not found.",
+                code="job_not_found",
+                status_code=status.HTTP_404_NOT_FOUND,
+            )
         raise AppError(
-            message=f"Only queued or awaiting_approval jobs can be cancelled (current: '{job.status}').",
+            message=(
+                "Only queued or awaiting_approval jobs can be cancelled "
+                f"(current: '{existing.status}')."
+            ),
             code="job_cannot_be_cancelled",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
-    job.status = "cancelled"
-    job.completed_at = datetime.now(timezone.utc)
-    job.error_message = f"Cancelled by {user.username}."
     await write_audit_log(
         db,
         action="job.cancelled",
         resource_type="job",
-        resource_id=str(job.id),
+        resource_id=str(cancelled_job_id),
         user_id=user.id,
         source_ip=_client_ip(request),
     )
     await db.commit()
-    refreshed = await _load_job_detail(db, job.id)
+    refreshed = await _load_job_detail(db, cancelled_job_id)
     return JobDetailResponse.model_validate(refreshed)
 
 
