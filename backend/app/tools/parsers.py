@@ -101,9 +101,12 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
             description = str(msg_obj.get("text") or short_desc.get("text") or rule_id)[:20000]
             title = str(meta.get("name") or rule_id)[:250]
 
+            default_config = meta.get("defaultConfiguration") or {}
+            if not isinstance(default_config, dict):
+                raise ValueError("Invalid SARIF document: rule defaultConfiguration must be an object.")
             raw_level = str(
                 result.get("level")
-                or (meta.get("defaultConfiguration") or {}).get("level")
+                or default_config.get("level")
                 or "warning"
             ).lower()
             severity: SeverityLevel = _SARIF_LEVEL_MAP.get(raw_level, "medium")
