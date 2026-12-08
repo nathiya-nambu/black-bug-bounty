@@ -24,6 +24,23 @@ def test_artifact_namespace_rejects_symlink_escape(tmp_path: Path) -> None:
     assert exc.value.code == "unsafe_artifact_namespace"
 
 
+def test_artifact_destination_symlink_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    root.mkdir()
+    namespace = root / "program"
+    namespace.mkdir()
+    content = b"secret evidence"
+    digest = __import__("hashlib").sha256(content).hexdigest()
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"do not overwrite")
+    (namespace / f"{digest}.json").symlink_to(outside)
+
+    with pytest.raises(ToolSandboxError) as exc:
+        save_artifact_bytes("program", content, base_dir=root)
+    assert exc.value.code == "unsafe_artifact_path"
+    assert outside.read_bytes() == b"do not overwrite"
+
+
 def test_artifact_namespace_rejects_symlink_to_inside_root(tmp_path: Path) -> None:
     root = tmp_path / "artifacts"
     root.mkdir()
