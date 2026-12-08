@@ -84,7 +84,14 @@ async def ingest_sarif_report(
         )
 
     try:
+        try:
         normalized = parse_sarif_210(str(program.id), payload.sarif_payload)
+    except ValueError as exc:
+        raise AppError(
+            message=str(exc),
+            code="invalid_sarif_payload",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ) from exc
     except ValueError as exc:
         raise AppError(
             message=str(exc),
