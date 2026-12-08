@@ -231,9 +231,32 @@ def save_artifact_bytes(
     base_dir: Path = Path("/app/storage/artifacts"),
 ) -> tuple[str, str]:
     """Persists raw evidence bytes under storage/artifacts/<program_id>/<sha256>.<ext>."""
+    # Treat identifiers as one safe path component; callers may supply DB UUIDs
+    # or parser/test IDs, but never arbitrary filesystem paths.
+    identifier = str(program_id)
+    if (
+        not identifier
+        or identifier in {".", ".."}
+        or len(identifier) > 64
+        or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in identifier)
+    ):
+        raise ToolSandboxError(
+            "unsafe_artifact_namespace",
+            "Artifact namespace must be a simple alphanumeric identifier.",
+        )
+
     digest = hashlib.sha256(content).hexdigest()
     safe_ext = "".join(ch for ch in extension.lower() if ch.isalnum()) or "dat"
-    target_dir = base_dir / str(program_id)
+    root = base_dir.resolve()
+    target_dir = (root / identifier).resolve()
+    try:
+        target_dir.relative_to(root)
+    except ValueError as exc:
+        raise ToolSandboxError(
+            "unsafe_artifact_namespace",
+            "Artifact namespace resolved outside the trusted artifact root.",
+        ) from exc
+
     target_dir.mkdir(parents=True, exist_ok=True)
     artifact_path = target_dir / f"{digest}.{safe_ext}"
     if not artifact_path.exists():
