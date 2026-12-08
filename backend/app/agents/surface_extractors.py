@@ -391,6 +391,8 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
         raw_entries = [e for e in payload if isinstance(e, dict)]
     else:
         raise ValueError("Invalid HAR: expected a HAR log object or an array of request entries.")
+    if len(raw_entries) > 10000:
+        raise ValueError("HAR ingestion limit exceeded: maximum 10000 entries.")
 
     parsed: list[HarParsedEndpoint] = []
     seen: set[tuple[str, str, str]] = set()
