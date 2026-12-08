@@ -42,6 +42,11 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
     """Parses a SARIF 2.1.0 JSON document into deduplicated NormalizedFinding objects."""
     if not isinstance(sarif_payload, dict) or "runs" not in sarif_payload:
         raise ValueError("Invalid SARIF 2.1.0 document: missing top-level 'runs' array.")
+    version = sarif_payload.get("version")
+    if version not in (None, "2.1.0"):
+        raise ValueError("Unsupported SARIF version; expected 2.1.0.")
+    if version is None:
+        raise ValueError("Invalid SARIF 2.1.0 document: missing version.")
 
     runs = sarif_payload.get("runs")
     if not isinstance(runs, list):
@@ -49,27 +54,47 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
 
     findings: list[NormalizedFinding] = []
     seen_hashes: set[str] = set()
+    total_results = 0
 
     for run in runs:
         if not isinstance(run, dict):
-            continue
-        driver = (run.get("tool") or {}).get("driver") or {}
-        tool_name = str(driver.get("name") or "sarif_scanner")
+            raise ValueError("Invalid SARIF document: each run must be an object.")
+        tool_obj = run.get("tool")
+        driver = tool_obj.get("driver") if isinstance(tool_obj, dict) else None
+        if not isinstance(driver, dict):
+            raise ValueError("Invalid SARIF document: run.tool.driver must be an object.")
+        tool_name = str(driver.get("name") or "sarif_scanner")[:120]
 
         # Index rule metadata by rule id for richer titles and severity
+        rules = driver.get("rules") or []
+        if not isinstance(rules, list):
+            raise ValueError("Invalid SARIF document: driver.rules must be an array.")
         rule_meta: dict[str, dict[str, Any]] = {}
-        for rule in driver.get("rules") or []:
-            if isinstance(rule, dict) and rule.get("id"):
-                rule_meta[str(rule["id"])] = rule
+        for rule in rules:
+            if not isinstance(rule, dict):
+                raise ValueError("Invalid SARIF document: each rule must be an object.")
+            if rule.get("id"):
+                rule_meta[str(rule["id"])[:250]] = rule
 
-        for result in run.get("results") or []:
+        results = run.get("results") or []
+        if not isinstance(results, list):
+            raise ValueError("Invalid SARIF document: run.results must be an array.")
+        total_results += len(results)
+        if total_results > 5000:
+            raise ValueError("SARIF ingestion limit exceeded: maximum 5000 results per document.")
+        for result in results:
             if not isinstance(result, dict):
-                continue
-            rule_id = str(result.get("ruleId") or "unknown-rule")
+                raise ValueError("Invalid SARIF document: each result must be an object.")
+            rule_id = str(result.get("ruleId") or "unknown-rule")[:250]
             meta = rule_meta.get(rule_id, {})
 
             msg_obj = result.get("message") or {}
-            description = str(msg_obj.get("text") or meta.get("shortDescription", {}).get("text") or rule_id)
+            if not isinstance(msg_obj, dict):
+                raise ValueError("Invalid SARIF document: result.message must be an object.")
+            short_desc = meta.get("shortDescription") or {}
+            if not isinstance(short_desc, dict):
+                short_desc = {}
+            description = str(msg_obj.get("text") or short_desc.get("text") or rule_id)[:20000]
             title = str(meta.get("name") or rule_id)[:250]
 
             raw_level = str(
