@@ -109,3 +109,14 @@ def test_sarif_210_parser_normalizes_and_deduplicates_results() -> None:
     assert findings[0].severity == "high"
     assert findings[0].file_path == "app/db/query.py"
     assert findings[0].start_line == 42
+
+
+def test_allowlist_loader_fails_closed_for_malformed_entry(tmp_path) -> None:
+    path = tmp_path / "allowlist.yaml"
+    path.write_text(
+        "version: '1'\ndefaults: {}\ntools:\n  semgrep:\n    max_timeout_seconds: 0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ToolSandboxError) as exc:
+        load_tool_allowlist(path)
+    assert exc.value.code == "allowlist_invalid"
