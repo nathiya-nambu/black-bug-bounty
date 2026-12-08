@@ -169,5 +169,9 @@ async def download_report(
         "Content-Disposition": f'attachment; filename="{filename}"',
         "X-Report-SHA256": report.sha256_hash,
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store, max-age=0",
+        "Pragma": "no-cache",
+        "Referrer-Policy": "no-referrer",
     }
     return Response(content=content, media_type=media_type, headers=headers)
