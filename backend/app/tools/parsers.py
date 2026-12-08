@@ -51,6 +51,8 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
     runs = sarif_payload.get("runs")
     if not isinstance(runs, list):
         raise ValueError("Invalid SARIF 2.1.0 document: 'runs' must be a list.")
+    if not runs or len(runs) > 100:
+        raise ValueError("Invalid SARIF document: runs must contain between 1 and 100 entries.")
 
     findings: list[NormalizedFinding] = []
     seen_hashes: set[str] = set()
@@ -79,6 +81,8 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
         results = run.get("results") or []
         if not isinstance(results, list):
             raise ValueError("Invalid SARIF document: run.results must be an array.")
+        if len(rules) > 10000:
+            raise ValueError("SARIF ingestion limit exceeded: maximum 10000 rules per run.")
         total_results += len(results)
         if total_results > 5000:
             raise ValueError("SARIF ingestion limit exceeded: maximum 5000 results per document.")
