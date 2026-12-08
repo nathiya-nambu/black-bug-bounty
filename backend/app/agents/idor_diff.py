@@ -123,7 +123,9 @@ def run_idor_diff_scan(
         urls = _discover_candidate_urls_from_db(db, program=program, target=target, limit=bounded_max)
 
     rps = max(1, min(int(program.max_requests_per_second or 2), 10))
-    throttle_sec = 0.0 if http_client is not None else (1.0 / rps)
+    # An injected client is for deterministic tests/local fixtures; still
+    # preserve the configured pacing between actual cross-account requests.
+    throttle_sec = 1.0 / rps
 
     owns_client = http_client is None
     client = http_client or httpx.Client(
