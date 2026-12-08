@@ -285,6 +285,54 @@ async def test_wf06_human_approval_gate_enforces_admin_separation_of_duties(monk
         _cleanup(fx)
 
 
+def test_wf11_agent_run_input_redacts_credentials(monkeypatch) -> None:
+    from app.db.models import AgentRun
+
+    fx = _seed_users_and_verified_program()
+    try:
+        db = SyncSessionLocal()
+        try:
+            job = Job(
+                program_id=fx["program_id"],
+                workflow_code="WF-11",
+                status="queued",
+                approval_status="approved",
+                approved_by=fx["admin_id"],
+                initiated_by=fx["analyst_id"],
+                config={
+                    "user_a_headers": {"Authorization": "Bearer USER_A_SECRET"},
+                    "user_b_headers": {"Cookie": "session=USER_B_SECRET"},
+                    "candidate_urls": [],
+                },
+            )
+            db.add(job)
+            db.flush()
+            step = JobStep(job_id=job.id, step_order=1, step_name="agent_08_idor_diff", status="pending")
+            db.add(step)
+            db.commit()
+            job_id = str(job.id)
+        finally:
+            db.close()
+
+        def harmless_handler(_db, _job, _agent_input, _resolver):
+            return AgentOutput(agent_code="agent_08_idor_diff", summary="test", data={"ok": True})
+
+        outcome = run_job_orchestration(job_id, custom_handlers={"agent_08_idor_diff": harmless_handler})
+        assert outcome["status"] == "completed"
+
+        db = SyncSessionLocal()
+        try:
+            persisted = db.query(AgentRun).join(JobStep).filter(JobStep.job_id == uuid.UUID(job_id)).one()
+            serialized = str(persisted.input_payload)
+            assert "USER_A_SECRET" not in serialized
+            assert "USER_B_SECRET" not in serialized
+            assert "[REDACTED]" in serialized
+        finally:
+            db.close()
+    finally:
+        _cleanup(fx)
+
+
 async def test_resume_failed_job_is_compare_and_set_and_dispatches_once(monkeypatch) -> None:
     dispatched: list[str] = []
     monkeypatch.setattr(jobs_api, "dispatch_job_execution", lambda jid: dispatched.append(jid) or "mock-task")
