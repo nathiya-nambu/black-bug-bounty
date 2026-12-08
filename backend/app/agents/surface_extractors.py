@@ -389,6 +389,8 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
 
     parsed: list[HarParsedEndpoint] = []
     seen: set[tuple[str, str, str]] = set()
+    if len(raw_entries) > 10000:
+        raise ValueError("HAR ingestion limit exceeded: maximum 10000 entries.")
 
     for entry in raw_entries:
         req = entry.get("request") if isinstance(entry.get("request"), dict) else entry
@@ -405,11 +407,26 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
         }:
             continue
 
-        split = urlsplit(url)
-        if not split.hostname or _STATIC_EXT_RE.search(split.path):
+        try:
+            split = urlsplit(url)
+            hostname = split.hostname
+            port = split.port  # validates malformed/out-of-range ports
+        except ValueError:
+            continue
+        if (
+            split.scheme.lower() not in {"http", "https"}
+            or not hostname
+            or split.username is not None
+            or split.password is not None
+            or _STATIC_EXT_RE.search(split.path)
+        ):
             continue
 
-        origin = f"{split.scheme.lower()}://{split.netloc.lower()}"
+        # Rebuild authority without userinfo and canonicalize IPv6 literals.
+        host_for_netloc = f"[{hostname.lower()}]" if ":" in hostname else hostname.lower()
+        default_port = 443 if split.scheme.lower() == "https" else 80
+        netloc = host_for_netloc if port in (None, default_port) else f"{host_for_netloc}:{port}"
+        origin = f"{split.scheme.lower()}://{netloc}"
         sample_path = split.path or "/"
         if split.query:
             sample_path = f"{sample_path}?{split.query}"
