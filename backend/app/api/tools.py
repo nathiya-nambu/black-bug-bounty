@@ -93,6 +93,12 @@ async def ingest_sarif_report(
         ) from exc
 
     raw_bytes = json.dumps(payload.sarif_payload, sort_keys=True).encode("utf-8")
+    if len(raw_bytes) > 5_000_000:
+        raise AppError(
+            message="SARIF payload exceeds the 5 MB ingestion limit.",
+            code="sarif_payload_too_large",
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
     artifact_path, sha256_digest = save_artifact_bytes(str(program.id), raw_bytes, extension="sarif")
 
     created = 0
