@@ -164,7 +164,14 @@ async def ingest_har_traffic(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
         ) from exc
 
-    har_entries = parse_har_entries(parsed_json)
+    try:
+        har_entries = parse_har_entries(parsed_json)
+    except ValueError as exc:
+        raise AppError(
+            message=str(exc),
+            code="invalid_har_payload",
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ) from exc
 
     sync_db = SyncSessionLocal()
     try:
