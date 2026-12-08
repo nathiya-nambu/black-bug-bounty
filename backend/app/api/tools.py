@@ -6,6 +6,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import desc, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.tools_schemas import (
@@ -121,22 +122,31 @@ async def ingest_sarif_report(
             deduped += 1
             continue
 
-        finding = Finding(
-            program_id=program.id,
-            title=item.title,
-            description=item.description,
-            severity=item.severity,
-            status="hypothesis",
-            owasp_category=item.owasp_category,
-            fingerprint_hash=item.dedup_hash,
-            confidence=0.6,
+        insert_finding = (
+            pg_insert(Finding)
+            .values(
+                program_id=program.id,
+                title=item.title,
+                description=item.description,
+                severity=item.severity,
+                status="hypothesis",
+                owasp_category=item.owasp_category,
+                fingerprint_hash=item.dedup_hash,
+                confidence=0.6,
+            )
+            .on_conflict_do_nothing(
+                index_elements=[Finding.program_id, Finding.fingerprint_hash]
+            )
+            .returning(Finding.id)
         )
-        db.add(finding)
-        await db.flush()
+        finding_id = (await db.execute(insert_finding)).scalar_one_or_none()
+        if finding_id is None:
+            deduped += 1
+            continue
 
         db.add(
             Evidence(
-                finding_id=finding.id,
+                finding_id=finding_id,
                 artifact_type="sarif",
                 storage_path=artifact_path,
                 sha256_hash=sha256_digest,
