@@ -401,6 +401,11 @@ def run_safe_active_http_check(
                 )
                 diagnostic_results[diag_path] = d_resp.status_code
                 warnings.extend(_diag_warnings)
+                if _diag_hops and _diag_hops[-1].get("url") != diag_url:
+                    warnings.append(
+                        f"Diagnostic probe {diag_path} stopped after a redirect; "
+                        "no redirected diagnostic request was sent."
+                    )
             except httpx.HTTPError as exc:
                 warnings.append(f"Diagnostic probe {diag_path} failed: {exc.__class__.__name__}")
 
