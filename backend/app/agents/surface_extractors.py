@@ -383,9 +383,14 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
     """Parses Burp Suite / Browser HAR 1.2 exports or JSON request lists with strict secret scrubbing."""
     raw_entries: list[dict[str, Any]] = []
     if isinstance(payload, dict) and isinstance(payload.get("log"), dict):
-        raw_entries = [e for e in (payload["log"].get("entries") or []) if isinstance(e, dict)]
+        entries = payload["log"].get("entries") or []
+        if not isinstance(entries, list):
+            raise ValueError("Invalid HAR: log.entries must be an array.")
+        raw_entries = [e for e in entries if isinstance(e, dict)]
     elif isinstance(payload, list):
         raw_entries = [e for e in payload if isinstance(e, dict)]
+    else:
+        raise ValueError("Invalid HAR: expected a HAR log object or an array of request entries.")
 
     parsed: list[HarParsedEndpoint] = []
     seen: set[tuple[str, str, str]] = set()
