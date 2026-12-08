@@ -65,6 +65,16 @@ async def test_sarif_ingest_rejects_wrong_version_and_malformed_shapes() -> None
                 )
                 assert response.status_code == 422
                 assert response.json()["error"]["code"] == "invalid_sarif_payload"
+
+            # Count cap and malformed nested location are validation errors,
+            # not server-side exceptions.
+            too_many = {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "scanner"}}, "results": [{}] * 5001}]}
+            response = await client.post(
+                f"/api/v1/programs/{program_id}/sarif/ingest",
+                headers=headers,
+                json={"sarif_payload": too_many, "source_label": "malformed_test"},
+            )
+            assert response.status_code == 422
     finally:
         db = SyncSessionLocal()
         try:
