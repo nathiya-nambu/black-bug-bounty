@@ -281,7 +281,19 @@ def save_artifact_bytes(
             "Artifact namespace resolved outside the trusted artifact root.",
         ) from exc
 
+    # Reject a pre-existing symlink namespace before mkdir/write; resolving the
+    # path alone would otherwise accept a symlink that points back inside root.
+    if (root / identifier).is_symlink():
+        raise ToolSandboxError(
+            "unsafe_artifact_namespace",
+            "Artifact namespace may not be a symlink.",
+        )
     target_dir.mkdir(parents=True, exist_ok=True)
+    if target_dir.is_symlink():
+        raise ToolSandboxError(
+            "unsafe_artifact_namespace",
+            "Artifact namespace may not be a symlink.",
+        )
     artifact_path = target_dir / f"{digest}.{safe_ext}"
     if not artifact_path.exists():
         artifact_path.write_bytes(content)
