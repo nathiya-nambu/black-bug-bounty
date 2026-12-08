@@ -209,11 +209,29 @@ def run_job_orchestration(
                     },
                 )
 
+                persisted_input = agent_input.model_dump(mode="json")
+                # WF-11 credentials are transient execution material. Keep the
+                # keys for auditability, but never persist token/session values
+                # in AgentRun.input_payload (job.config is scrubbed by handler).
+                persisted_config = (
+                    persisted_input.get("context", {}).get("config")
+                    if isinstance(persisted_input.get("context"), dict)
+                    else None
+                )
+                if job.workflow_code == "WF-11" and isinstance(persisted_config, dict):
+                    for credential_key in ("user_a_headers", "user_b_headers"):
+                        headers = persisted_config.get(credential_key)
+                        if isinstance(headers, dict):
+                            persisted_config[credential_key] = {
+                                str(header_name): "[REDACTED]" for header_name in headers
+                            }
+                    persisted_config["credentials_scrubbed_for_audit"] = True
+
                 agent_run = AgentRun(
                     job_step_id=step.id,
                     agent_code=agent_code,
                     status="running",
-                    input_payload=agent_input.model_dump(mode="json"),
+                    input_payload=persisted_input,
                 )
                 db.add(agent_run)
                 db.commit()
