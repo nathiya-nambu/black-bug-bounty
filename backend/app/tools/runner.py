@@ -79,19 +79,43 @@ def load_tool_allowlist(path: Path | None = None) -> ToolAllowlist:
     default_max_bytes = int(defaults.get("max_output_bytes", 5_242_880))
 
     tools: dict[str, ToolPolicy] = {}
-    for name, cfg in (raw.get("tools") or {}).items():
-        if not isinstance(cfg, dict):
-            continue
-        tools[name] = ToolPolicy(
-            name=name,
-            binary=str(cfg["binary"]),
-            category=str(cfg.get("category", "static_analysis")),
-            execution_mode=str(cfg.get("execution_mode", "static_analysis")),
-            requires_human_approval=bool(cfg.get("requires_human_approval", True)),
-            max_timeout_seconds=int(cfg.get("max_timeout_seconds", default_timeout)),
-            allowed_flags=frozenset(str(f) for f in (cfg.get("allowed_flags") or [])),
-            description=str(cfg.get("description", "")),
-        )
+    raw_tools = raw.get("tools")
+    if not isinstance(raw_tools, dict) or not raw_tools:
+        raise ToolSandboxError("allowlist_invalid", "Tool allowlist must contain a non-empty tools mapping.")
+
+    for name, cfg in raw_tools.items():
+        if not isinstance(name, str) or not name.strip() or not isinstance(cfg, dict):
+            raise ToolSandboxError(
+                "allowlist_invalid",
+                "Every allowlist entry must have a non-empty name and a mapping configuration.",
+            )
+        try:
+            binary = cfg["binary"]
+            max_timeout = int(cfg.get("max_timeout_seconds", default_timeout))
+            allowed_flags = cfg.get("allowed_flags") or []
+            if (
+                not isinstance(binary, str)
+                or not binary.strip()
+                or max_timeout < 1
+                or not isinstance(allowed_flags, list)
+                or any(not isinstance(flag, str) or not flag.startswith("-") for flag in allowed_flags)
+            ):
+                raise ValueError("invalid binary, timeout, or flags")
+            tools[name] = ToolPolicy(
+                name=name,
+                binary=binary,
+                category=str(cfg.get("category", "static_analysis")),
+                execution_mode=str(cfg.get("execution_mode", "static_analysis")),
+                requires_human_approval=bool(cfg.get("requires_human_approval", True)),
+                max_timeout_seconds=max_timeout,
+                allowed_flags=frozenset(allowed_flags),
+                description=str(cfg.get("description", "")),
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolSandboxError(
+                "allowlist_invalid",
+                f"Malformed policy for tool '{name}'; refusing to partially load allowlist.",
+            ) from exc
 
     return ToolAllowlist(
         version=str(raw.get("version", "1.0")),
