@@ -284,6 +284,47 @@ async def test_wf06_human_approval_gate_enforces_admin_separation_of_duties(monk
         _cleanup(fx)
 
 
+async def test_resume_failed_job_is_compare_and_set_and_dispatches_once(monkeypatch) -> None:
+    dispatched: list[str] = []
+    monkeypatch.setattr(jobs_api, "dispatch_job_execution", lambda jid: dispatched.append(jid) or "mock-task")
+    fx = _seed_users_and_verified_program()
+    try:
+        db = SyncSessionLocal()
+        try:
+            job = Job(
+                program_id=fx["program_id"],
+                target_id=fx["target_ok_id"],
+                workflow_code="WF-01",
+                status="failed",
+                approval_status="not_required",
+                initiated_by=fx["analyst_id"],
+                error_message="test failure",
+                completed_at=datetime.now(timezone.utc),
+            )
+            db.add(job)
+            db.flush()
+            for spec in jobs_api.get_workflow_definition("WF-01").steps:
+                db.add(JobStep(job_id=job.id, step_order=spec.step_order, step_name=spec.step_name, status="pending"))
+            db.commit()
+            job_id = str(job.id)
+        finally:
+            db.close()
+
+        app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            token = (await client.post("/api/v1/auth/login", json={"identifier": fx["analyst_user"], "password": TEST_PASSWORD})).json()["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            first = await client.post(f"/api/v1/jobs/{job_id}/resume", headers=headers)
+            assert first.status_code == 200
+            assert first.json()["status"] == "queued"
+            assert dispatched == [job_id]
+            second = await client.post(f"/api/v1/jobs/{job_id}/resume", headers=headers)
+            assert second.status_code == 400
+            assert dispatched == [job_id]
+    finally:
+        _cleanup(fx)
+
+
 async def test_agent_12_retry_resume_without_duplicating_completed_steps_and_stale_sweep(
     monkeypatch,
 ) -> None:
