@@ -296,7 +296,7 @@ def save_artifact_bytes(
             "Artifact namespace may not be a symlink.",
         )
     target_dir.mkdir(parents=True, exist_ok=True)
-    if target_dir.is_symlink():
+    if target_dir.is_symlink() or target_dir.resolve() != (root / identifier).resolve():
         raise ToolSandboxError(
             "unsafe_artifact_namespace",
             "Artifact namespace may not be a symlink.",
