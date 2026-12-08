@@ -302,7 +302,22 @@ def generate_program_report(
     content_bytes = rendered.encode("utf-8")
     digest = hashlib.sha256(content_bytes).hexdigest()
 
-    program_dir = base_dir / str(program.id)
+    # Program IDs are normally UUIDs; enforce a safe namespace and resolved
+    # containment before creating any report artifact.
+    program_namespace = str(program.id)
+    if (
+        not program_namespace
+        or program_namespace in {".", ".."}
+        or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in program_namespace)
+    ):
+        raise ValueError("Unsafe program identifier for report storage.")
+
+    base_resolved = base_dir.resolve()
+    program_dir = (base_resolved / program_namespace).resolve()
+    try:
+        program_dir.relative_to(base_resolved)
+    except ValueError as exc:
+        raise ValueError("Report storage path escapes configured root.") from exc
     program_dir.mkdir(parents=True, exist_ok=True)
     file_path = program_dir / f"{digest}.{ext}"
     if not file_path.exists():
@@ -326,7 +341,14 @@ def verify_and_read_report_artifact(
 ) -> bytes:
     """Reads a stored report after enforcing path containment and SHA-256 tamper verification."""
     base_resolved = allowed_base_dir.resolve()
-    candidate = Path(storage_path).resolve()
+    raw_candidate = Path(storage_path)
+    # Reject symlink components before resolving to prevent storage-root
+    # symlink substitution from being accepted as a trusted artifact.
+    current = raw_candidate if raw_candidate.is_absolute() else base_resolved / raw_candidate
+    for component in (current, *current.parents):
+        if component.is_symlink():
+            raise PermissionError("Report artifact paths may not contain symlinks.")
+    candidate = current.resolve()
 
     if base_resolved not in candidate.parents:
         raise PermissionError("Report path escapes allowed storage directory.")
