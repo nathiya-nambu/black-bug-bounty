@@ -121,7 +121,13 @@ async def create_job(
                 status_code=status.HTTP_404_NOT_FOUND,
             )
 
-    # Prevent duplicate concurrent jobs for the same program + target + workflow
+    # Database advisory lock serializes duplicate checks for a program/target/workflow
+    # key across API workers. The existing SELECT alone races under concurrent POSTs.
+    target_key = str(payload.target_id or "none")
+    lock_key = f"{program.id}:{target_key}:{workflow.workflow_code}"
+    lock_hash = int.from_bytes(__import__("hashlib").sha256(lock_key.encode()).digest()[:8], "big", signed=True)
+    await db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_hash})
+
     dup_stmt = select(Job).where(
         Job.program_id == payload.program_id,
         Job.target_id == payload.target_id,
