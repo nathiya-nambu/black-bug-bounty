@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Request, status
-from sqlalchemy import desc, func, select, update
+from sqlalchemy import desc, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -125,7 +126,7 @@ async def create_job(
     # key across API workers. The existing SELECT alone races under concurrent POSTs.
     target_key = str(payload.target_id or "none")
     lock_key = f"{program.id}:{target_key}:{workflow.workflow_code}"
-    lock_hash = int.from_bytes(__import__("hashlib").sha256(lock_key.encode()).digest()[:8], "big", signed=True)
+    lock_hash = int.from_bytes(hashlib.sha256(lock_key.encode()).digest()[:8], "big", signed=True)
     await db.execute(text("SELECT pg_advisory_xact_lock(:lock_key)"), {"lock_key": lock_hash})
 
     dup_stmt = select(Job).where(
