@@ -8,6 +8,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 
 from app.api import jobs as jobs_api
+from app.api.jobs_schemas import JobSummaryResponse
 from app.core.security import hash_password
 from app.db.models import AuditLog, Job, JobStep, Program, ScopeRule, Target, User
 from app.orchestrator.workflows import get_workflow_definition
@@ -490,3 +491,32 @@ async def test_agent_12_retry_resume_without_duplicating_completed_steps_and_sta
             assert "budget_exceeded" in (stale_detail["error_message"] or "")
     finally:
         _cleanup(fx)
+
+
+def test_wf11_job_response_redacts_auth_header_values():
+    response = JobSummaryResponse(
+        id=uuid.uuid4(), program_id=uuid.uuid4(), target_id=None,
+        workflow_code="WF-11", status="awaiting_approval", approval_status="pending",
+        approved_by=None, initiated_by=None,
+        config={"user_a_headers": {"Authorization": "secret-one", "X-Session": "secret-two"},
+                "user_b_headers": {"Authorization": "secret-three"},
+                "candidate_urls": ["https://example.test/account"]},
+        budget_seconds=300, started_at=None, completed_at=None,
+        error_message=None, created_at=datetime.now(timezone.utc),
+    )
+    payload = response.model_dump()
+    assert payload["config"]["user_a_headers"] == {"Authorization": "[REDACTED]", "X-Session": "[REDACTED]"}
+    assert payload["config"]["user_b_headers"]["Authorization"] == "[REDACTED]"
+    assert payload["config"]["credentials_scrubbed_for_api"] is True
+    assert "secret-one" not in str(payload) and "secret-three" not in str(payload)
+
+
+def test_non_wf11_job_config_serializer_preserves_config():
+    response = JobSummaryResponse(
+        id=uuid.uuid4(), program_id=uuid.uuid4(), target_id=None,
+        workflow_code="WF-02", status="queued", approval_status="not_required",
+        approved_by=None, initiated_by=None, config={"headers": {"X-Test": "value"}},
+        budget_seconds=300, started_at=None, completed_at=None,
+        error_message=None, created_at=datetime.now(timezone.utc),
+    )
+    assert response.model_dump()["config"] == {"headers": {"X-Test": "value"}}
