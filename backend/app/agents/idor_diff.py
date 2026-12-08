@@ -169,6 +169,12 @@ def run_idor_diff_scan(
             except httpx.HTTPError as exc:
                 warnings.append(f"HTTP error replaying '{safe_url}': {exc.__class__.__name__}")
                 continue
+            finally:
+                # Preserve rate limiting regardless of injected/default client.
+                # The sleep above spaces A->B and B->unauth; ensure final call
+                # spacing before next endpoint too.
+                if throttle_sec:
+                    time.sleep(throttle_sec)
 
             urls_tested += 1
             snap_a = _snapshot_from_response(resp_a)
