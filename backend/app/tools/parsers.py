@@ -108,13 +108,21 @@ def parse_sarif_210(program_id: str, sarif_payload: dict[str, Any]) -> list[Norm
             file_path: str | None = None
             start_line: int | None = None
             locations = result.get("locations") or []
+            if not isinstance(locations, list):
+                raise ValueError("Invalid SARIF document: result.locations must be an array.")
             if locations and isinstance(locations[0], dict):
                 phys = locations[0].get("physicalLocation") or {}
+                if not isinstance(phys, dict):
+                    raise ValueError("Invalid SARIF document: physicalLocation must be an object.")
                 artifact_loc = phys.get("artifactLocation") or {}
+                if not isinstance(artifact_loc, dict):
+                    raise ValueError("Invalid SARIF document: artifactLocation must be an object.")
                 if artifact_loc.get("uri"):
-                    file_path = str(artifact_loc["uri"])
+                    file_path = str(artifact_loc["uri"])[:2048]
                 region = phys.get("region") or {}
-                if isinstance(region.get("startLine"), int):
+                if not isinstance(region, dict):
+                    raise ValueError("Invalid SARIF document: region must be an object.")
+                if isinstance(region.get("startLine"), int) and region["startLine"] > 0:
                     start_line = region["startLine"]
 
             dedup_hash = compute_finding_dedup_hash(program_id, rule_id, file_path, start_line)
