@@ -21,6 +21,61 @@ async def _dispose_async_engine_per_test():
     await async_engine.dispose()
 
 
+async def test_sarif_ingest_rejects_wrong_version_and_malformed_shapes() -> None:
+    suffix = uuid.uuid4().hex[:10]
+    db = SyncSessionLocal()
+    try:
+        analyst = User(
+            email=f"sarif_bad_{suffix}@example.test",
+            username=f"sarif_bad_{suffix}",
+            password_hash=hash_password(TEST_PASSWORD),
+            role="analyst",
+            is_active=True,
+        )
+        db.add(analyst)
+        db.flush()
+        program = Program(
+            name=f"SARIF malformed test {suffix}",
+            platform="local_lab",
+            authorization_reference="LAB-SARIF-NEG",
+            authorization_status="verified",
+            created_by=analyst.id,
+        )
+        db.add(program)
+        db.commit()
+        user_id, username, program_id = analyst.id, analyst.username, program.id
+    finally:
+        db.close()
+
+    try:
+        app = create_app()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            token = (await client.post("/api/v1/auth/login", json={"identifier": username, "password": TEST_PASSWORD})).json()["access_token"]
+            headers = {"Authorization": f"Bearer {token}"}
+            invalid_docs = [
+                {"version": "2.0.0", "runs": []},
+                {"version": "2.1.0", "runs": [{"tool": {"driver": "bad"}, "results": []}]},
+                {"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "scanner"}}, "results": "not-array"}]},
+            ]
+            for doc in invalid_docs:
+                response = await client.post(
+                    f"/api/v1/programs/{program_id}/sarif/ingest",
+                    headers=headers,
+                    json={"sarif_payload": doc, "source_label": "malformed_test"},
+                )
+                assert response.status_code == 422
+                assert response.json()["error"]["code"] == "invalid_sarif_payload"
+    finally:
+        db = SyncSessionLocal()
+        try:
+            db.execute(delete(Program).where(Program.id == program_id))
+            db.execute(delete(AuditLog).where(AuditLog.user_id == user_id))
+            db.execute(delete(User).where(User.id == user_id))
+            db.commit()
+        finally:
+            db.close()
+
+
 async def test_allowlist_endpoint_and_sarif_ingest_deduplication() -> None:
     suffix = uuid.uuid4().hex[:10]
     db = SyncSessionLocal()
