@@ -439,6 +439,8 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
 
         # Inspect headers ONLY for auth boundary & safe header names (NEVER store values)
         raw_headers = req.get("headers") or []
+        if not isinstance(raw_headers, (list, dict)):
+            raw_headers = []
         header_names: set[str] = set()
         if isinstance(raw_headers, list):
             for h in raw_headers:
@@ -457,7 +459,7 @@ def parse_har_entries(payload: dict[str, Any] | list[dict[str, Any]]) -> list[Ha
 
         # Extract JSON body key names only (never values, preventing PII/password capture)
         post_data = req.get("postData") if isinstance(req.get("postData"), dict) else {}
-        body_text = str(post_data.get("text") or req.get("body") or "").strip()
+        body_text = str(post_data.get("text") or req.get("body") or "").strip()[:1_000_000]
         if body_text.startswith("{"):
             try:
                 body_obj = json.loads(body_text)
