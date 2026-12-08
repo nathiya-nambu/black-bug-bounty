@@ -48,6 +48,28 @@ def test_js_and_openapi_extractors_normalize_ids_and_wstg_tags() -> None:
     assert hlth.auth_boundary == "public"
 
 
+def test_har_parser_rejects_userinfo_and_canonicalizes_ipv6_origin() -> None:
+    from app.agents.surface_extractors import parse_har_entries
+
+    payload = [
+        {"request": {"method": "GET", "url": "https://alice:secret@example.test/api/me", "headers": []}},
+        {"request": {"method": "GET", "url": "https://[2001:db8::1]:8443/api/items", "headers": []}},
+        {"request": {"method": "GET", "url": "https://example.test:99999/api/bad", "headers": []}},
+    ]
+    parsed = parse_har_entries(payload)
+    assert len(parsed) == 1
+    assert parsed[0].origin == "https://[2001:db8::1]:8443"
+    assert "alice" not in parsed[0].origin and "secret" not in parsed[0].origin
+
+
+def test_har_parser_caps_entry_count() -> None:
+    from app.agents.surface_extractors import parse_har_entries
+
+    payload = [{"request": {"method": "GET", "url": f"https://example.test/api/{i}", "headers": []}} for i in range(10001)]
+    with pytest.raises(ValueError, match="maximum 10000"):
+        parse_har_entries(payload)
+
+
 def test_har_parser_scrubs_secrets_and_filters_static_assets() -> None:
     secret_jwt = "Bearer eyJhbGciOiJIUzI1NiJ9.SUPER_SECRET_PAYLOAD.SIG"
     har = {
