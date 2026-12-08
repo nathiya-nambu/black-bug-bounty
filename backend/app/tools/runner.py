@@ -302,6 +302,28 @@ def save_artifact_bytes(
             "Artifact namespace may not be a symlink.",
         )
     artifact_path = target_dir / f"{digest}.{safe_ext}"
+    # Do not follow a pre-planted symlink at the content-addressed filename.
+    if artifact_path.is_symlink():
+        raise ToolSandboxError(
+            "unsafe_artifact_path",
+            "Artifact destination may not be a symlink.",
+        )
     if not artifact_path.exists():
-        artifact_path.write_bytes(content)
+        try:
+            # Exclusive create avoids following an existing path and prevents
+            # two writers from truncating/replacing one another's evidence.
+            with artifact_path.open("xb") as handle:
+                handle.write(content)
+        except FileExistsError:
+            pass
+    if artifact_path.is_symlink() or not artifact_path.is_file():
+        raise ToolSandboxError(
+            "unsafe_artifact_path",
+            "Artifact destination is not a regular file.",
+        )
+    if hashlib.sha256(artifact_path.read_bytes()).hexdigest() != digest:
+        raise ToolSandboxError(
+            "artifact_integrity_mismatch",
+            "Existing content-addressed artifact failed SHA-256 verification.",
+        )
     return str(artifact_path), digest
