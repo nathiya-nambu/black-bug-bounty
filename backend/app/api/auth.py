@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +58,10 @@ async def bootstrap_admin(
     request: Request,
     db: AsyncSession = Depends(get_async_db),
 ) -> UserResponse:
+    # Serialize first-admin bootstrap attempts within PostgreSQL. Without a
+    # transaction-scoped advisory lock, two simultaneous requests can both see
+    # an empty users table and create separate privileged accounts.
+    await db.execute(text("SELECT pg_advisory_xact_lock(741923810246)"))
     existing_count = (await db.execute(select(func.count(User.id)))).scalar_one()
     if existing_count > 0:
         raise AppError(
