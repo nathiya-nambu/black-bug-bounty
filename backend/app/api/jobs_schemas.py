@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 
 class CreateJobRequest(BaseModel):
@@ -62,6 +62,20 @@ class JobSummaryResponse(BaseModel):
     initiated_by: uuid.UUID | None
     config: dict[str, Any]
     budget_seconds: int
+
+    @field_serializer("config")
+    def redact_transient_credentials(self, config: dict[str, Any]) -> dict[str, Any]:
+        """Never expose WF-11 session/API credentials in job API responses."""
+        if self.workflow_code != "WF-11" or not isinstance(config, dict):
+            return config
+        safe_config = dict(config)
+        for key in ("user_a_headers", "user_b_headers"):
+            headers = safe_config.get(key)
+            if isinstance(headers, dict):
+                safe_config[key] = {str(name): "[REDACTED]" for name in headers}
+        if any(key in safe_config for key in ("user_a_headers", "user_b_headers")):
+            safe_config["credentials_scrubbed_for_api"] = True
+        return safe_config
     started_at: datetime | None
     completed_at: datetime | None
     error_message: str | None
