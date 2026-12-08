@@ -75,8 +75,15 @@ def load_tool_allowlist(path: Path | None = None) -> ToolAllowlist:
         raise ToolSandboxError("allowlist_invalid", "Tool allowlist YAML is malformed.")
 
     defaults = raw.get("defaults") or {}
-    default_timeout = int(defaults.get("max_timeout_seconds", 120))
-    default_max_bytes = int(defaults.get("max_output_bytes", 5_242_880))
+    if not isinstance(defaults, dict):
+        raise ToolSandboxError("allowlist_invalid", "Tool allowlist defaults must be a mapping.")
+    try:
+        default_timeout = int(defaults.get("max_timeout_seconds", 120))
+        default_max_bytes = int(defaults.get("max_output_bytes", 5_242_880))
+        if default_timeout < 1 or default_max_bytes < 1024:
+            raise ValueError("invalid defaults")
+    except (TypeError, ValueError) as exc:
+        raise ToolSandboxError("allowlist_invalid", "Tool allowlist defaults are invalid.") from exc
 
     tools: dict[str, ToolPolicy] = {}
     raw_tools = raw.get("tools")
