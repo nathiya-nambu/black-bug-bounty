@@ -373,13 +373,30 @@ async def resume_failed_job(
     user: User = Depends(require_roles("admin", "analyst")),
     db: AsyncSession = Depends(get_async_db),
 ) -> JobDetailResponse:
-    job = await _load_job_detail(db, job_id)
-    if job.status != "failed":
+    # Atomic compare-and-set prevents two simultaneous resume requests from
+    # resetting and dispatching the same failed job twice.
+    transition = await db.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.status == "failed")
+        .values(
+            status="queued",
+            started_at=None,
+            completed_at=None,
+            error_message=None,
+        )
+        .returning(Job.id)
+        .execution_options(synchronize_session="fetch")
+    )
+    resumed_id = transition.scalar_one_or_none()
+    if resumed_id is None:
+        await db.rollback()
+        existing = await _load_job_detail(db, job_id)
         raise AppError(
-            message=f"Only failed jobs can be resumed (current status: '{job.status}').",
+            message=f"Only failed jobs can be resumed (current status: '{existing.status}').",
             code="job_not_resumable",
             status_code=status.HTTP_400_BAD_REQUEST,
         )
+    job = await _load_job_detail(db, resumed_id)
 
     reset_steps: list[str] = []
     for step in job.steps:
@@ -389,11 +406,6 @@ async def resume_failed_job(
             step.error_detail = None
             step.completed_at = None
             reset_steps.append(step.step_name)
-
-    job.status = "queued"
-    job.started_at = None
-    job.completed_at = None
-    job.error_message = None
 
     await write_audit_log(
         db,
