@@ -392,8 +392,15 @@ def run_safe_active_http_check(
             if rate_limit_sleep:
                 time.sleep(delay_seconds)
             try:
-                d_resp = client.get(diag_url, follow_redirects=False)
+                d_resp, _diag_hops, _diag_warnings = _fetch_with_scope_checks(
+                    client,
+                    guardian,
+                    diag_url,
+                    max_hops=3,
+                    check_dns=True,
+                )
                 diagnostic_results[diag_path] = d_resp.status_code
+                warnings.extend(_diag_warnings)
             except httpx.HTTPError as exc:
                 warnings.append(f"Diagnostic probe {diag_path} failed: {exc.__class__.__name__}")
 
