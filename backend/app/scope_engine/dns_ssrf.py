@@ -94,12 +94,19 @@ def resolve_hostname(hostname: str, timeout_seconds: int | None = None) -> list[
                 unique_ips.append(ip_str)
         return unique_ips
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        future = executor.submit(_lookup)
-        try:
-            return future.result(timeout=timeout)
-        except FuturesTimeoutError as exc:
-            raise TimeoutError(f"DNS lookup timed out for {hostname}") from exc
+    executor = ThreadPoolExecutor(max_workers=1)
+    future = executor.submit(_lookup)
+    try:
+        return future.result(timeout=timeout)
+    except FuturesTimeoutError as exc:
+        # Do not use the executor as a context manager here: its __exit__
+        # calls shutdown(wait=True), defeating the timeout while libc DNS is
+        # stuck. The lookup thread cannot be force-killed, but this caller
+        # returns promptly and the worker is released when the resolver ends.
+        future.cancel()
+        raise TimeoutError(f"DNS lookup timed out for {hostname}") from exc
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def validate_host_dns_safety(
