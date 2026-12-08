@@ -22,3 +22,14 @@ def test_artifact_namespace_rejects_symlink_escape(tmp_path: Path) -> None:
     with pytest.raises(ToolSandboxError) as exc:
         save_artifact_bytes("program", b"evidence", base_dir=root)
     assert exc.value.code == "unsafe_artifact_namespace"
+
+
+def test_artifact_namespace_rejects_symlink_to_inside_root(tmp_path: Path) -> None:
+    root = tmp_path / "artifacts"
+    root.mkdir()
+    (root / "real").mkdir()
+    (root / "alias").symlink_to(root / "real", target_is_directory=True)
+
+    with pytest.raises(ToolSandboxError) as exc:
+        save_artifact_bytes("alias", b"evidence", base_dir=root)
+    assert exc.value.code == "unsafe_artifact_namespace"
