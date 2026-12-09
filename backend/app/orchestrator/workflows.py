@@ -14,7 +14,7 @@ from app.agents.idor_diff import run_idor_diff_scan
 from app.agents.static_scan import VALID_SCANNERS, WorkspacePathError, run_static_repo_scan
 from app.agents.surface_discovery import run_surface_discovery
 from app.agents.passive_recon import run_passive_recon
-from app.knowledge.retriever import format_rag_context, search_knowledge_sync
+from app.knowledge.retriever import format_rag_context, search_knowledge_sync\nfrom app.core.wf11_credentials import decrypt_wf11_credentials
 from app.agents.report_generator import generate_program_report
 from app.agents.triage_agent import triage_finding_payload
 from app.db.models import AgentRun, Asset, Evidence, Finding, Job, JobStep, ModelUsage, Program, Report, Target
