@@ -21,7 +21,7 @@ from app.api.jobs_schemas import (
 from app.core.audit import write_audit_log
 from app.core.deps import get_current_user, require_roles
 from app.core.exceptions import AppError
-from app.core.redis_client import get_redis
+from app.core.redis_client import get_redis\nfrom app.core.wf11_credentials import encrypt_wf11_credentials
 from app.db.models import Job, JobStep, Program, Target, User
 from app.db.session import get_async_db
 from app.orchestrator.celery_app import celery_app
