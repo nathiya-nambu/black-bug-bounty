@@ -622,6 +622,14 @@ def _step_idor_diff(
     try:
         cfg = decrypt_wf11_credentials(dict(job.config or {}))
     except ValueError as exc:
+        scrubbed = dict(job.config or {})
+        for credential_key in ("user_a_headers", "user_b_headers"):
+            credential_headers = scrubbed.get(credential_key)
+            if isinstance(credential_headers, dict):
+                scrubbed[credential_key] = {str(name): "[REDACTED]" for name in credential_headers}
+        scrubbed["credentials_scrubbed"] = True
+        job.config = scrubbed
+        db.flush()
         raise PermanentWorkflowError("wf11_credentials_unavailable", str(exc)) from exc
     raw_a = cfg.get("user_a_headers") if isinstance(cfg.get("user_a_headers"), dict) else {}
     raw_b = cfg.get("user_b_headers") if isinstance(cfg.get("user_b_headers"), dict) else {}
