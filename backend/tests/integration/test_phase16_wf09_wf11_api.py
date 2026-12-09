@@ -250,6 +250,20 @@ async def test_wf09_surface_discovery_har_bridge_and_wf11_idor_diff_pipeline(mon
             assert wf11_resp.json()["status"] == "awaiting_approval"
             wf11_id = wf11_resp.json()["id"]
 
+            # Secrets must be encrypted in PostgreSQL and redacted from API output before approval.
+            assert wf11_resp.json()["config"]["user_a_headers"]["Authorization"] == "[REDACTED]"
+            assert wf11_resp.json()["config"]["user_b_headers"]["Authorization"] == "[REDACTED]"
+            db_pre = SyncSessionLocal()
+            try:
+                stored_pre = db_pre.get(Job, uuid.UUID(wf11_id))
+                assert stored_pre is not None
+                stored_json = json.dumps(stored_pre.config)
+                assert TOKEN_USER_A not in stored_json and TOKEN_USER_B not in stored_json
+                assert stored_pre.config["user_a_headers"]["Authorization"].startswith("fernet:v1:")
+                assert stored_pre.config["user_b_headers"]["Authorization"].startswith("fernet:v1:")
+            finally:
+                db_pre.close()
+
             appr11 = await client.post(
                 f"/api/v1/jobs/{wf11_id}/approve",
                 headers=admin_hdr,
