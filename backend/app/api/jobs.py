@@ -150,6 +150,15 @@ async def create_job(
 
     merged_config = dict(payload.config)
     merged_config.setdefault("execution_mode", workflow.default_execution_mode)
+    if workflow.workflow_code == "WF-11":
+        try:
+            merged_config = encrypt_wf11_credentials(merged_config)
+        except ValueError as exc:
+            raise AppError(
+                message=str(exc),
+                code="wf11_credentials_invalid",
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            ) from exc
 
     job = Job(
         program_id=program.id,
