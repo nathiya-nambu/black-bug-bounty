@@ -39,6 +39,8 @@ def encrypt_wf11_credentials(config: dict) -> dict:
 
 def decrypt_wf11_credentials(config: dict) -> dict:
     result = dict(config)
+    if not any(result.get(key) is not None for key in ("user_a_headers", "user_b_headers")):
+        return result
     cipher = _fernet()
     for key in ("user_a_headers", "user_b_headers"):
         headers = result.get(key)
