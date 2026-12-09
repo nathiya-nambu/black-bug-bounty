@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     ollama_default_model: str = "qwen2.5:1.5b"
     ollama_timeout_seconds: float = 45.0
 
+    # WF-11 credential encryption (Fernet key generated with Fernet.generate_key())
+    wf11_credential_encryption_key: str = ""
+
     # Scope Guardian defaults
     scope_allow_private_ips: bool = False
     scope_default_max_rps: float = 2.0
