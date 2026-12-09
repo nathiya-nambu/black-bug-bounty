@@ -619,7 +619,10 @@ def _step_idor_diff(
         raise PermanentWorkflowError("program_not_found", "Associated program no longer exists.")
 
     target = db.get(Target, job.target_id) if job.target_id else None
-    cfg = dict(job.config or {})
+    try:
+        cfg = decrypt_wf11_credentials(dict(job.config or {}))
+    except ValueError as exc:
+        raise PermanentWorkflowError("wf11_credentials_unavailable", str(exc)) from exc
     raw_a = cfg.get("user_a_headers") if isinstance(cfg.get("user_a_headers"), dict) else {}
     raw_b = cfg.get("user_b_headers") if isinstance(cfg.get("user_b_headers"), dict) else {}
     user_a_headers = {str(k): str(v) for k, v in raw_a.items() if k and v}
