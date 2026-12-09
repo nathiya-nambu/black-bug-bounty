@@ -46,3 +46,9 @@ def test_noncredential_wf11_config_does_not_require_key(monkeypatch):
     monkeypatch.setattr(wf11_credentials.settings, "wf11_credential_encryption_key", "")
     config = {"candidate_urls": ["https://authorized.example.test"]}
     assert wf11_credentials.encrypt_wf11_credentials(config) == config
+
+
+def test_decrypt_without_auth_headers_does_not_require_key(monkeypatch):
+    monkeypatch.setattr(wf11_credentials.settings, "wf11_credential_encryption_key", "")
+    config = {"candidate_urls": ["https://authorized.example.test"]}
+    assert wf11_credentials.decrypt_wf11_credentials(config) == config
