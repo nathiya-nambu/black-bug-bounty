@@ -5,11 +5,13 @@ import uuid
 
 import httpx
 import pytest
+from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, select
 
 from app.agents import idor_diff, surface_discovery
 from app.api import jobs as jobs_api
+from app.core import wf11_credentials
 from app.core.security import hash_password
 from app.db.models import AuditLog, Evidence, Finding, Job, Program, ScopeRule, Target, User
 from app.db.session import SyncSessionLocal, async_engine
@@ -30,6 +32,7 @@ async def _dispose_async_engine_per_test():
 
 
 async def test_wf09_surface_discovery_har_bridge_and_wf11_idor_diff_pipeline(monkeypatch) -> None:
+    monkeypatch.setattr(wf11_credentials.settings, "wf11_credential_encryption_key", Fernet.generate_key().decode())
     monkeypatch.setattr(jobs_api, "dispatch_job_execution", lambda _jid: "mock-p16-task")
 
     # Deterministic public IP DNS resolver so real ScopeGuardian SSRF checks execute deterministically
